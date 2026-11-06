@@ -94,8 +94,20 @@
     <select id="unit" name="unit" onchange="this.form.submit()">
       {% if can_overall %}<option value="all" {{ 'selected' if unit_id is none }}>University-wide</option>{% endif %}
       {% for u in unit_choices %}
-        <option value="{{ u.id }}" {{ 'selected' if u.id == unit_id }}>
-          {{ ' ' if u.unit_type == 'department' else '  ' if u.unit_type == 'course' else '' }}{{ u.code }} — {{ u.name }}
+        <option value="{{ u.id }}" {{ 'selected' if u.id == unit_id }}>{{ ' ' if u.unit_type == 'department' else '  ' if u.unit_type == 'course' else '' }}{{ u.code }} — {{ u.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+{%- endmacro %}
+
+{% macro course_filter(course_choices, course_code) -%}
+  <div class="field">
+    <label for="course">Course</label>
+    <select id="course" name="course" onchange="this.form.submit()">
+      <option value="" {{ 'selected' if not course_code }}>All courses</option>
+      {% for c in course_choices %}
+        <option value="{{ c.course_code }}" {{ 'selected' if c.course_code == course_code }}>
+          {{ c.course_code }} — {{ c.course_title }}
         </option>
       {% endfor %}
     </select>

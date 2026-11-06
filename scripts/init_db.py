@@ -8,14 +8,13 @@ import argparse
 import os
 
 import _bootstrap  # noqa: F401
-from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
 from app import create_app
 from app.extensions import db
 from app.models import Unit, User
 from app.models.unit import DEFAULT_OFFICES
-from app.models.upgrades import SCHEMA_UPGRADES
+from app.models.upgrades import apply_schema_upgrades
 
 
 def ensure_mysql_database(uri):
@@ -49,8 +48,7 @@ def main():
         db.create_all()
         print("Tables created.")
         if db.engine.dialect.name == "mysql":
-            for statement in SCHEMA_UPGRADES:
-                db.session.execute(text(statement))
+            apply_schema_upgrades(db.engine.connect())
             db.session.commit()
             print("Tables upgraded.")
 

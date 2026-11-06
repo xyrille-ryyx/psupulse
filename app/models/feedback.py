@@ -11,8 +11,12 @@ class Feedback(db.Model):
         db.Integer, db.ForeignKey("feedback_windows.id", ondelete="CASCADE"), nullable=False, index=True
     )
     unit_id = db.Column(
-        db.Integer, db.ForeignKey("units.id", ondelete="CASCADE"), nullable=False, index=True
+        db.Integer, db.ForeignKey("units.id", ondelete="CASCADE"), nullable=True, index=True
     )
+    # Course feedback: curriculum course_code + term (unit_id is NULL for courses).
+    course_code = db.Column(db.String(30), db.ForeignKey("curriculum.course_code", ondelete="SET NULL"), nullable=True)
+    year_level = db.Column(db.Integer, nullable=True)
+    semester = db.Column(db.Integer, nullable=True)
     # Office feedback only: what the student did there (e.g. "Paying tuition"), PII-filtered.
     transaction_type = db.Column(db.String(100))
     text = db.Column(db.Text, nullable=False)  # already passed through the PII filter

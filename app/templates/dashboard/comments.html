@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import sentiment_badge, unit_filter, card_title, seg_links, filter_chips with context %}
+{% from "_macros.html" import sentiment_badge, unit_filter, course_filter, card_title, seg_links, filter_chips with context %}
 {% block page_title %}Comments{% endblock %}
 {% block page_subtitle %}Anonymous, privacy-filtered comments with their sentiment and topic{% endblock %}
 {% block content %}
@@ -17,6 +17,7 @@
     </select>
   </div>
   {{ unit_filter(unit_choices, unit_id, can_overall) }}
+  {{ course_filter(course_choices, course_code) }}
   <div class="field">
     <label for="topic">Topic</label>
     <select id="topic" name="topic" onchange="this.form.submit()">
@@ -27,6 +28,7 @@
 {% set chips = [] %}
 {% if window_param != default_window %}{% set _ = chips.append(('window', 'Week', window.label if window else 'All time')) %}{% endif %}
 {% if unit_id != default_unit_id %}{% set _ = chips.append(('unit', 'Unit', unit.code if unit else 'University-wide')) %}{% endif %}
+{% if course_code %}{% set _ = chips.append(('course', 'Course', course.course_code ~ ' — ' ~ course.course_title)) %}{% endif %}
 {% if topic %}{% set _ = chips.append(('topic', 'Topic', topic|topic_label)) %}{% endif %}
 {% if sentiment %}{% set _ = chips.append(('sentiment', 'Sentiment', sentiment|capitalize)) %}{% endif %}
 {{ filter_chips('dashboard.comments', chips) }}
@@ -49,7 +51,7 @@
         <div class="meta">
           {{ sentiment_badge(fb.sentiment.label) }}
           <span class="badge plain">{{ fb.sentiment.topic|topic_label }}</span>
-          <span class="badge plain">{{ fb.unit.code }}</span>
+          {% if fb.course_code %}<span class="badge plain">{{ fb.course_code }}</span>{% elif fb.unit %}<span class="badge plain">{{ fb.unit.code }}</span>{% endif %}
           {% if fb.transaction_type %}<span class="badge plain">{{ fb.transaction_type }}</span>{% endif %}
           {% if not window %}<span class="badge plain">{{ fb.window.label }}</span>{% endif %}
           <span class="num">score {{ '%+.2f'|format(fb.sentiment.score) }}</span>

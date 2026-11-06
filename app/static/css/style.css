@@ -288,8 +288,9 @@ details.table-view summary { cursor: pointer; font-size: .82rem; color: var(--te
 
 /* ---------- course pick (student) ---------- */
 .course-list { display: grid; gap: .5rem; }
-.course-option { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .7rem .9rem; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; font-weight: 500; margin: 0; }
+.course-option { display: flex; align-items: center; justify-content: flex-start; gap: .75rem; flex-wrap: wrap; padding: .7rem .9rem; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; font-weight: 500; margin: 0; }
 .course-option input { width: auto; margin-right: .6rem; }
+.course-option .badge { margin-left: auto; }
 .option-group { font-size: .8rem; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .03em; margin: .75rem 0 .4rem; }
 .course-option.done { opacity: .6; cursor: default; }
 .course-option:has(input:checked) { border-color: var(--brand); background: var(--brand-soft); }

@@ -5,7 +5,7 @@ import io
 from app.extensions import db
 from app.ml.pipeline import get_primary_analyzer
 from app.ml.topics import TOPIC_LABELS
-from app.models import Report, Unit, WeeklyAggregate
+from app.models import Curriculum, Report, Unit, WeeklyAggregate
 from app.models.base import dump_json, now
 from app.utils.settings import get_setting
 
@@ -59,17 +59,24 @@ def build_summary(window):
     min_n = get_setting("min_group_size")
     aggs = WeeklyAggregate.query.filter_by(window_id=window.id).all()
     units = {u.id: u for u in Unit.query.all()}
-    overall = next((_agg_dict(a, min_n) for a in aggs if a.unit_id is None), None)
+    courses = {c.course_code: c for c in Curriculum.query.all()}
+    overall = next((_agg_dict(a, min_n) for a in aggs if a.unit_id is None and a.course_code is None), None)
 
     type_order = {"college": 0, "department": 1, "course": 2, "office": 3}
     unit_rows = []
     for a in aggs:
-        if a.unit_id is None:
+        if a.unit_id is None and a.course_code is None:
             continue
-        u = units[a.unit_id]
-        row = _agg_dict(a, min_n)
-        row.update({"code": u.code, "name": u.name, "unit_type": u.unit_type,
-                    "parent_code": u.parent.code if u.parent else None})
+        if a.course_code:
+            c = courses.get(a.course_code)
+            row = _agg_dict(a, min_n)
+            row.update({"code": a.course_code, "name": c.course_title if c else a.course_code,
+                        "unit_type": "course", "parent_code": None})
+        else:
+            u = units[a.unit_id]
+            row = _agg_dict(a, min_n)
+            row.update({"code": u.code, "name": u.name, "unit_type": u.unit_type,
+                        "parent_code": u.parent.code if u.parent else None})
         unit_rows.append(row)
     unit_rows.sort(key=lambda r: (type_order.get(r["unit_type"], 9), r["code"]))
 

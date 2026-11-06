@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% from "_macros.html" import sentiment_bar, delta, unit_filter, stat_card, card_title, filter_chips with context %}
-{% block page_title %}{{ unit.name if unit else 'University-wide sentiment' }}{% endblock %}
-{% block page_subtitle %}{% if unit %}{{ unit.code }} · {{ unit.unit_type|capitalize }} · {% endif %}{% if window %}How students felt in {{ window.label }}, {{ window|window_dates }}{% elif windows %}All time: {{ windows|length }} processed week{{ 's' if windows|length != 1 }}{% else %}Weekly student sentiment{% endif %}{% endblock %}
+{% from "_macros.html" import sentiment_bar, delta, unit_filter, course_filter, stat_card, card_title, filter_chips with context %}
+{% block page_title %}{% if course %}{{ course.course_code }} · {{ course.course_title }}{% elif unit %}{{ unit.name }}{% else %}University-wide sentiment{% endif %}{% endblock %}
+{% block page_subtitle %}{% if course %}{{ course.course_code }} · Course · {% elif unit %}{{ unit.code }} · {{ unit.unit_type|capitalize }} · {% endif %}{% if window %}How students felt in {{ window.label }}, {{ window|window_dates }}{% elif windows %}All time: {{ windows|length }} processed week{{ 's' if windows|length != 1 }}{% else %}Weekly student sentiment{% endif %}{% endblock %}
 {% block content %}
 
 {% if not windows %}
@@ -20,9 +20,11 @@
     </select>
   </div>
   {{ unit_filter(unit_choices, unit_id, can_overall) }}
+  {{ course_filter(course_choices, course_code) }}
 {% set chips = [] %}
 {% if window_param != default_window %}{% set _ = chips.append(('window', 'Week', window.label if window else 'All time')) %}{% endif %}
 {% if unit_id != default_unit_id %}{% set _ = chips.append(('unit', 'Unit', unit.code if unit else 'University-wide')) %}{% endif %}
+{% if course_code %}{% set _ = chips.append(('course', 'Course', course.course_code ~ ' — ' ~ course.course_title)) %}{% endif %}
 {{ filter_chips('dashboard.index', chips) }}
   <noscript><button class="btn btn-ghost" type="submit">Apply</button></noscript>
 </form>
@@ -82,7 +84,9 @@
 <div class="card">
   <div class="card-head">
     {{ card_title('tag', 'Concerns by topic') }}
-    <a class="pill-btn" href="{{ url_for('dashboard.comments', window=window_param, unit=unit_id if unit_id else 'all') }}">{{ icon('comments', 16) }} Read comments</a>
+    {% set comment_args = dict(window=window_param) %}
+    {% if unit_id %}{% set _ = comment_args.update(unit=unit_id) %}{% elif course_code %}{% set _ = comment_args.update(course=course_code) %}{% else %}{% set _ = comment_args.update(unit='all') %}{% endif %}
+    <a class="pill-btn" href="{{ url_for('dashboard.comments', window=comment_args.window, unit=comment_args.unit if comment_args.unit else none, course=comment_args.course if comment_args.course else none) }}">{{ icon('comments', 16) }} Read comments</a>
   </div>
   <div class="split">
     <div class="panel">
@@ -93,7 +97,7 @@
       <div class="table-wrap"><table>
         <thead><tr><th>Topic</th><th class="num">Comments</th><th class="num">Negative</th></tr></thead>
         <tbody>{% for t in agg.topics %}<tr>
-          <td><a href="{{ url_for('dashboard.comments', window=window_param, unit=unit_id if unit_id else 'all', topic=t.topic) }}">{{ t.topic|topic_label }}</a></td>
+          <td>{% if unit_id %}<a href="{{ url_for('dashboard.comments', window=window_param, unit=unit_id, topic=t.topic) }}">{{ t.topic|topic_label }}</a>{% elif course_code %}<a href="{{ url_for('dashboard.comments', window=window_param, course=course_code, topic=t.topic) }}">{{ t.topic|topic_label }}</a>{% else %}<a href="{{ url_for('dashboard.comments', window=window_param, unit='all', topic=t.topic) }}">{{ t.topic|topic_label }}</a>{% endif %}</td>
           <td class="num">{{ t.total }}</td>
           <td class="num">{{ t.negative }} <span class="muted small">({{ (t.negative / t.total)|pct }})</span></td></tr>{% endfor %}</tbody>
       </table></div>

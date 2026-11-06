@@ -6,9 +6,10 @@ from flask import Blueprint, abort, current_app, render_template, request
 from flask_login import current_user
 
 from app.extensions import db
-from app.models import Alert, Feedback, FeedbackWindow, SentimentResult, Unit, WeeklyAggregate
+from app.models import Alert, Curriculum, Feedback, FeedbackWindow, SentimentResult, Unit, WeeklyAggregate
 from app.ml.topics import TOPIC_LABELS
 from app.utils.audit import log_access
+from app.utils.curriculum import get_courses, course_label
 from app.utils.decorators import STAFF, roles_required
 from app.utils.scope import OVERALL, can_see_overall, can_see_unit, visible_unit_ids, visible_units
 from app.utils.settings import get_setting
@@ -54,6 +55,15 @@ def _resolve_unit():
     return unit_id, unit
 
 
+def _resolve_course():
+    """Read ?course= and return (course_code or None, Curriculum or None)."""
+    raw = request.args.get("course")
+    if raw is None:
+        return None, None
+    course = Curriculum.query.filter_by(course_code=raw).first() or abort(404)
+    return raw, course
+
+
 ALL_TIME = "all"
 
 
@@ -70,7 +80,7 @@ def _resolve_window(windows):
     return window, str(window.id)
 
 
-def _combine(aggs, unit_id=None, unit=None):
+def _combine(aggs, unit_id=None, unit=None, course_code=None, course=None):
     """Merge weekly aggregates into one all-time summary with the same attributes."""
     aggs = [a for a in aggs if a.total]
     if not aggs:
@@ -84,7 +94,8 @@ def _combine(aggs, unit_id=None, unit=None):
             topics[t["topic"]].update({k: t[k] for k in ("total", "positive", "negative", "neutral")})
         keywords.update({term: n for term, n in a.keywords})
     return SimpleNamespace(
-        unit_id=unit_id, unit=unit, total=total, **counts,
+        unit_id=unit_id, unit=unit, course_code=course_code, course=course,
+        total=total, **counts,
         positive_share=counts["positive"] / total, negative_share=counts["negative"] / total,
         neutral_share=counts["neutral"] / total,
         avg_score=sum(a.avg_score * a.total for a in aggs) / total,
@@ -94,10 +105,12 @@ def _combine(aggs, unit_id=None, unit=None):
     )
 
 
-def _agg_filter(query, unit_id):
-    if unit_id is None:
-        return query.filter(WeeklyAggregate.unit_id.is_(None))
-    return query.filter(WeeklyAggregate.unit_id == unit_id)
+def _agg_filter(query, unit_id=None, course_code=None):
+    if unit_id is not None:
+        return query.filter(WeeklyAggregate.unit_id == unit_id)
+    if course_code is not None:
+        return query.filter(WeeklyAggregate.course_code == course_code)
+    return query.filter(WeeklyAggregate.unit_id.is_(None), WeeklyAggregate.course_code.is_(None))
 
 
 @bp.route("/")
@@ -105,28 +118,34 @@ def _agg_filter(query, unit_id):
 def index():
     windows = _processed_windows()
     unit_id, unit = _resolve_unit()
+    course_code, course = _resolve_course()
     min_n = get_setting("min_group_size")
     unit_choices = visible_units(current_user)
+    course_choices = get_courses(eligible_only=True)
 
     if not windows:
         return render_template("dashboard/index.html", windows=[], unit=unit, unit_id=unit_id,
-                               unit_choices=unit_choices, can_overall=can_see_overall(current_user))
+                               course=course, course_code=course_code,
+                               unit_choices=unit_choices, course_choices=course_choices,
+                               can_overall=can_see_overall(current_user))
 
     window, window_param = _resolve_window(windows)
     processed_ids = [w.id for w in windows]
 
-    # Trend across every processed week (oldest first). Small groups are blanked out.
-    trend_rows = {a.window_id: a for a in _agg_filter(WeeklyAggregate.query, unit_id).all()}
+    # All aggregates for the current scope across all processed windows.
+    scope_aggs = list(_agg_filter(WeeklyAggregate.query, unit_id, course_code).all())
+    trend_rows = {(a.window_id, a.unit_id, a.course_code): a for a in scope_aggs}
+
     if window is None:
-        agg = _combine([trend_rows[i] for i in processed_ids if i in trend_rows], unit_id, unit)
+        agg = _combine(scope_aggs, unit_id, unit, course_code, course)
     else:
-        agg = trend_rows.get(window.id)
+        agg = trend_rows.get((window.id, unit_id, course_code))
     suppressed = agg is None or agg.total < min_n
 
     trend = {"labels": [], "total": [], "positive": [], "negative": [], "neutral": [],
              "positive_n": [], "negative_n": [], "neutral_n": []}
     for w in reversed(windows):
-        a = trend_rows.get(w.id)
+        a = trend_rows.get((w.id, unit_id, course_code))
         ok = a is not None and a.total >= min_n
         trend["labels"].append(f"Wk {w.week_number}")
         trend["total"].append(a.total if a else 0)
@@ -134,7 +153,7 @@ def index():
             trend[key].append(round(getattr(a, f"{key}_share") * 100, 1) if ok else None)
             trend[f"{key}_n"].append(getattr(a, key) if ok else None)
 
-    # Breakdown of the child units (or colleges and offices, for the university-wide view).
+    # Breakdown of child units (or courses, when viewing a course).
     child_ids = [c.id for c in unit.children] if unit else \
         [u.id for u in Unit.query.filter(Unit.unit_type.in_(("college", "office"))).all()]
     allowed = visible_unit_ids(current_user)
@@ -160,8 +179,9 @@ def index():
 
     return render_template(
         "dashboard/index.html", windows=windows, window=window, window_param=window_param, unit=unit, unit_id=unit_id,
+        course=course, course_code=course_code,
         default_window=str(windows[0].id), default_unit_id=_default_unit()[0],
-        unit_choices=unit_choices, can_overall=can_see_overall(current_user), agg=agg,
+        unit_choices=unit_choices, course_choices=course_choices, can_overall=can_see_overall(current_user), agg=agg,
         suppressed=suppressed, min_n=min_n, trend=trend, children=children, alerts=alerts,
         topic_labels=TOPIC_LABELS,
     )
@@ -174,16 +194,20 @@ def comments():
     if not windows:
         return render_template("dashboard/comments.html", windows=[], items=None)
     unit_id, unit = _resolve_unit()
+    course_code, course = _resolve_course()
     window, window_param = _resolve_window(windows)
     sentiment = request.args.get("sentiment") or ""
     topic = request.args.get("topic") or ""
     page = request.args.get("page", 1, type=int)
     min_n = get_setting("min_group_size")
+    course_choices = get_courses(eligible_only=True)
 
     query = (Feedback.query.join(SentimentResult, SentimentResult.feedback_id == Feedback.id)
              .filter(Feedback.window_id.in_([window.id] if window else [w.id for w in windows])))
     if unit is not None:
         query = query.filter(Feedback.unit_id.in_(unit.descendant_ids()))
+    if course_code is not None:
+        query = query.filter(Feedback.course_code == course_code)
     total_in_group = query.count()
 
     items = None
@@ -194,12 +218,13 @@ def comments():
             query = query.filter(SentimentResult.topic == topic)
         items = query.order_by(SentimentResult.score.asc()).paginate(
             page=page, per_page=current_app.config["COMMENTS_PER_PAGE"], error_out=False)
-        log_access("view_comments", f"window={window_param} unit={unit.code if unit else 'all'}")
+        log_access("view_comments", f"window={window_param} unit={unit.code if unit else course_code if course_code else 'all'}")
 
     return render_template(
         "dashboard/comments.html", windows=windows, window=window, window_param=window_param, unit=unit, unit_id=unit_id,
+        course=course, course_code=course_code,
         default_window=str(windows[0].id), default_unit_id=_default_unit()[0],
-        unit_choices=visible_units(current_user), can_overall=can_see_overall(current_user),
+        unit_choices=visible_units(current_user), course_choices=course_choices, can_overall=can_see_overall(current_user),
         items=items, total_in_group=total_in_group, min_n=min_n, sentiment=sentiment, topic=topic,
         topic_labels=TOPIC_LABELS,
     )

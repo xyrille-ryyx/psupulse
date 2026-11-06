@@ -165,12 +165,101 @@ INSERT INTO `change_logs` (`id`, `user_id`, `category`, `description`, `reason`,
 CREATE TABLE `feedback` (
   `id` int(11) NOT NULL,
   `window_id` int(11) NOT NULL,
-  `unit_id` int(11) NOT NULL,
+  `unit_id` int(11) DEFAULT NULL,
+  `course_code` varchar(30) DEFAULT NULL,
+  `year_level` int(11) DEFAULT NULL,
+  `semester` int(11) DEFAULT NULL,
   `transaction_type` varchar(100) DEFAULT NULL,
   `text` text NOT NULL,
   `pii_redacted` tinyint(1) NOT NULL,
   `submitted_on` date NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+--
+-- Table structure for table `curriculum`
+--
+
+CREATE TABLE `curriculum` (
+  `id` int(11) NOT NULL,
+  `program` varchar(20) NOT NULL DEFAULT 'BSIT',
+  `track` varchar(10) NOT NULL,
+  `year_level` int(11) NOT NULL,
+  `semester` int(11) NOT NULL,
+  `course_code` varchar(30) NOT NULL,
+  `course_title` varchar(150) NOT NULL,
+  `units` int(11) NOT NULL,
+  `feedback_eligible` tinyint(1) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_curriculum_course` (`program`, `track`, `course_code`),
+  UNIQUE KEY `uq_curriculum_course_code` (`course_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+--
+-- Dumping data for table `curriculum`
+--
+
+INSERT INTO `curriculum` (`id`, `program`, `track`, `year_level`, `semester`, `course_code`, `course_title`, `units`, `feedback_eligible`) VALUES
+(1, 'BSIT', 'WMT', 1, 1, 'URD_CC101_IT', 'Introduction to Computing', 3, 1),
+(2, 'BSIT', 'WMT', 1, 1, 'URD_CC102_IT', 'Fundamentals of Programming', 3, 1),
+(3, 'BSIT', 'WMT', 1, 1, 'URD_GE5', 'The Contemporary World', 3, 1),
+(4, 'BSIT', 'WMT', 1, 1, 'URD_GE6', 'Science, Technology and Society', 3, 1),
+(5, 'BSIT', 'WMT', 1, 1, 'URD_GE7', 'Mathematics in the Modern World', 3, 1),
+(6, 'BSIT', 'WMT', 1, 1, 'URD_NSTP1', 'National Service Training Program I', 3, 0),
+(7, 'BSIT', 'WMT', 1, 1, 'URD_PE1', 'Physical Activity Towards Health and Fitness 1', 2, 0),
+(8, 'BSIT', 'WMT', 1, 2, 'URD_CC103_IT', 'Intermediate Programming', 3, 1),
+(9, 'BSIT', 'WMT', 1, 2, 'URD_GE1', 'Understanding the Self', 3, 1),
+(10, 'BSIT', 'WMT', 1, 2, 'URD_GE2', 'Readings in Philippine History', 3, 1),
+(11, 'BSIT', 'WMT', 1, 2, 'URD_GE3', 'Art Appreciation', 3, 1),
+(12, 'BSIT', 'WMT', 1, 2, 'URD_GEE3', 'Reading Visual Arts', 3, 1),
+(13, 'BSIT', 'WMT', 1, 2, 'URD_IT105', 'Computer Organization', 3, 1),
+(14, 'BSIT', 'WMT', 1, 2, 'URD_MS101', 'Discrete Mathematics', 3, 1),
+(15, 'BSIT', 'WMT', 1, 2, 'URD_NSTP2', 'ROTC/CWTS/LTS 2', 3, 0),
+(16, 'BSIT', 'WMT', 1, 2, 'URD_PE2', 'Physical Activity Towards Health and Fitness 2', 2, 0),
+(17, 'BSIT', 'WMT', 2, 1, 'URD_CC104_IT', 'Data Structures and Algorithms', 3, 1),
+(18, 'BSIT', 'WMT', 2, 1, 'URD_GE4', 'Purposive Communication', 3, 1),
+(19, 'BSIT', 'WMT', 2, 1, 'URD_GEE4', 'Global Citizenship', 3, 1),
+(20, 'BSIT', 'WMT', 2, 1, 'URD_GEEL1', 'Living in the IT Era', 3, 1),
+(21, 'BSIT', 'WMT', 2, 1, 'URD_HCI101_IT', 'Human Computer Interaction 1', 3, 1),
+(22, 'BSIT', 'WMT', 2, 1, 'URD_OOP101_IT', 'Object Oriented Programming', 3, 1),
+(23, 'BSIT', 'WMT', 2, 1, 'URD_PE3', 'Physical Activity Towards Health and Fitness 3', 2, 0),
+(24, 'BSIT', 'WMT', 2, 2, 'URD_CC105_IT', 'Information Management 1 (Fundamentals of Database)', 3, 1),
+(25, 'BSIT', 'WMT', 2, 2, 'URD_GE8', 'The Life and Works of Rizal', 3, 1),
+(26, 'BSIT', 'WMT', 2, 2, 'URD_HCI102_IT', 'Human Computer Interaction 2', 3, 1),
+(27, 'BSIT', 'WMT', 2, 2, 'URD_MT101_IT', 'Multimedia Technologies', 3, 1),
+(28, 'BSIT', 'WMT', 2, 2, 'URD_NET101_IT', 'Networking 1 (Fundamentals of Networking)', 3, 1),
+(29, 'BSIT', 'WMT', 2, 2, 'URD_PE4', 'Physical Activity Towards Health and Fitness 4', 2, 0),
+(30, 'BSIT', 'WMT', 2, 2, 'URD_SAD101_IT', 'System Analysis and Design', 3, 1),
+(31, 'BSIT', 'WMT', 2, 2, 'URD_WD101_IT', 'Web Development', 3, 1),
+(32, 'BSIT', 'WMT', 3, 1, 'URD_CC106_IT', 'Application Development and Emerging Technologies', 3, 1),
+(33, 'BSIT', 'WMT', 3, 1, 'URD_GEEL2', 'The Entrepreneurial Mind', 3, 1),
+(34, 'BSIT', 'WMT', 3, 1, 'URD_IM102_IT', 'Information Management 2 (Advance Database System)', 3, 1),
+(35, 'BSIT', 'WMT', 3, 1, 'URD_MD101_IT', 'Mobile Application Development 1', 3, 1),
+(36, 'BSIT', 'WMT', 3, 1, 'URD_MS102_IT', 'Quantitative Methods', 3, 1),
+(37, 'BSIT', 'WMT', 3, 1, 'URD_NET102_IT', 'Networking 2 (Advance Networking)', 3, 1),
+(38, 'BSIT', 'WMT', 3, 1, 'URD_SP101_IT', 'Social and Professional Issues', 3, 1),
+(39, 'BSIT', 'WMT', 3, 1, 'URD_WS101_IT', 'Web Systems and Technologies 1', 3, 1),
+(40, 'BSIT', 'WMT', 3, 2, 'URD_CAP101_IT', 'Capstone Project 1', 3, 1),
+(41, 'BSIT', 'WMT', 3, 2, 'URD_ELEC1_IT', 'Elective 1 (Web Systems and Technologies 2)', 3, 1),
+(42, 'BSIT', 'WMT', 3, 2, 'URD_ELEC2_IT', 'Elective 2 (Mobile Application Development 2)', 3, 1),
+(43, 'BSIT', 'WMT', 3, 2, 'URD_GE9', 'Ethics', 3, 1),
+(44, 'BSIT', 'WMT', 3, 2, 'URD_IAS101_IT', 'Information Assurance and Security 1', 3, 1),
+(45, 'BSIT', 'WMT', 3, 2, 'URD_IC1', 'Personality Development', 3, 1),
+(46, 'BSIT', 'WMT', 3, 2, 'URD_IPT101_IT', 'Integrative Programming and Technologies', 3, 1),
+(47, 'BSIT', 'WMT', 3, 2, 'URD_TECH101_IT', 'Technopreneurship', 3, 1),
+(48, 'BSIT', 'WMT', 4, 1, 'URD_CAP102_IT', 'Capstone Project 2', 3, 1),
+(49, 'BSIT', 'WMT', 4, 1, 'URD_ELEC3_IT', 'Elective 3 (Special Topics on Web and Mobile 1)', 3, 1),
+(50, 'BSIT', 'WMT', 4, 1, 'URD_ELEC4_IT', 'Elective 4 (Special Topics on Web and Mobile 2)', 3, 1),
+(51, 'BSIT', 'WMT', 4, 1, 'URD_IAS102_IT', 'Information Assurance and Security 2', 3, 1),
+(52, 'BSIT', 'WMT', 4, 1, 'URD_OS101_IT', 'Operating System Application', 3, 1),
+(53, 'BSIT', 'WMT', 4, 1, 'URD_SA101_IT', 'System Administration and Maintenance', 3, 1),
+(54, 'BSIT', 'WMT', 4, 1, 'URD_SIA101_IT', 'System Integration and Architecture', 3, 1),
+(55, 'BSIT', 'WMT', 4, 2, 'URD_OJT101_IT', 'Internship (OJT/Practicum)', 6, 0),
+(56, 'BSIT', 'DA', 3, 1, 'URD_DA_DW101', 'Data Warehousing 1', 3, 1),
+(57, 'BSIT', 'DA', 3, 1, 'URD_DA_DM101', 'Data Mining 1', 3, 1),
+(58, 'BSIT', 'DA', 3, 2, 'URD_ELEC1_IT_DA', 'Elective 1 (Data Warehousing 2)', 3, 1),
+(59, 'BSIT', 'DA', 3, 2, 'URD_ELEC2_IT_DA', 'Elective 2 (Data Mining 2)', 3, 1),
+(60, 'BSIT', 'DA', 4, 1, 'URD_ELEC3_IT_DA', 'Elective 3 (Special Topic on Data Analytics 1)', 3, 1),
+(61, 'BSIT', 'DA', 4, 1, 'URD_ELEC4_IT_DA', 'Elective 4 (Special Topic on Data Analytics 2)', 3, 1);
 
 --
 -- Dumping data for table `feedback`
@@ -2107,7 +2196,10 @@ CREATE TABLE `users` (
   `role` varchar(20) NOT NULL,
   `active` tinyint(1) NOT NULL,
   `created_at` datetime NOT NULL,
-  `last_login` datetime DEFAULT NULL
+  `last_login` datetime DEFAULT NULL,
+  `track` varchar(10) DEFAULT NULL,
+  `year_level` int(11) DEFAULT NULL,
+  `semester` int(11) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 --
@@ -2343,6 +2435,7 @@ CREATE TABLE `weekly_aggregates` (
   `id` int(11) NOT NULL,
   `window_id` int(11) NOT NULL,
   `unit_id` int(11) DEFAULT NULL,
+  `course_code` varchar(30) DEFAULT NULL,
   `total` int(11) NOT NULL,
   `positive` int(11) NOT NULL,
   `negative` int(11) NOT NULL,
@@ -2542,8 +2635,9 @@ ALTER TABLE `user_units`
 --
 ALTER TABLE `weekly_aggregates`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `uq_aggregate_window_unit` (`window_id`,`unit_id`),
+  ADD UNIQUE KEY `uq_aggregate_window_unit_course` (`window_id`,`unit_id`,`course_code`),
   ADD KEY `ix_weekly_aggregates_unit_id` (`unit_id`),
+  ADD KEY `ix_weekly_aggregates_course_code` (`course_code`),
   ADD KEY `ix_weekly_aggregates_window_id` (`window_id`);
 
 --
@@ -2645,7 +2739,8 @@ ALTER TABLE `change_logs`
 --
 ALTER TABLE `feedback`
   ADD CONSTRAINT `feedback_ibfk_1` FOREIGN KEY (`window_id`) REFERENCES `feedback_windows` (`id`) ON DELETE CASCADE,
-  ADD CONSTRAINT `feedback_ibfk_2` FOREIGN KEY (`unit_id`) REFERENCES `units` (`id`) ON DELETE CASCADE;
+  ADD CONSTRAINT `feedback_ibfk_2` FOREIGN KEY (`unit_id`) REFERENCES `units` (`id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `fk_feedback_curriculum` FOREIGN KEY (`course_code`) REFERENCES `curriculum` (`course_code`) ON DELETE SET NULL;
 
 --
 -- Constraints for table `reports`
@@ -2684,7 +2779,8 @@ ALTER TABLE `user_units`
 --
 ALTER TABLE `weekly_aggregates`
   ADD CONSTRAINT `weekly_aggregates_ibfk_1` FOREIGN KEY (`window_id`) REFERENCES `feedback_windows` (`id`) ON DELETE CASCADE,
-  ADD CONSTRAINT `weekly_aggregates_ibfk_2` FOREIGN KEY (`unit_id`) REFERENCES `units` (`id`) ON DELETE CASCADE;
+  ADD CONSTRAINT `weekly_aggregates_ibfk_2` FOREIGN KEY (`unit_id`) REFERENCES `units` (`id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `fk_weekly_aggregates_curriculum` FOREIGN KEY (`course_code`) REFERENCES `curriculum` (`course_code`) ON DELETE SET NULL;
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;

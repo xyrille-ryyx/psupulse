@@ -8,7 +8,7 @@ from collections import Counter, defaultdict
 from app.extensions import db
 from app.ml import analyze_batch
 from app.ml.keywords import top_terms
-from app.models import Alert, Feedback, SentimentResult, Unit, WeeklyAggregate
+from app.models import Alert, Curriculum, Feedback, SentimentResult, Unit, WeeklyAggregate
 from app.models.base import dump_json, now
 from app.utils.settings import get_setting
 
@@ -49,32 +49,42 @@ def build_aggregates(window):
     units = {u.id: u for u in Unit.query.all()}
     ancestors = {uid: [a.id for a in u.ancestors()] for uid, u in units.items()}
     rows = (
-        db.session.query(Feedback.unit_id, SentimentResult)
+        db.session.query(Feedback.unit_id, Feedback.course_code, SentimentResult)
         .join(SentimentResult, SentimentResult.feedback_id == Feedback.id)
         .filter(Feedback.window_id == window.id)
         .all()
     )
 
-    # Each comment counts for its course, every parent unit, and the university (None).
+    # Each comment counts for:
+    # - the university-wide total (None, None)
+    # - its unit and every ancestor (unit_id, None)
+    # - its curriculum course (None, course_code) when course_code is set
     buckets = defaultdict(_new_bucket)
-    for unit_id, res in rows:
-        for key in [None, unit_id, *ancestors.get(unit_id, [])]:
+    for unit_id, course_code, res in rows:
+        for key in [(None, None), (unit_id, None)] + [(aid, None) for aid in ancestors.get(unit_id, [])]:
             b = buckets[key]
+            b["labels"][res.label] += 1
+            b["scores"].append(res.score)
+            b["topics"][res.topic][res.label] += 1
+            b["keywords"].append(res.keywords)
+        if course_code:
+            b = buckets[(None, course_code)]
             b["labels"][res.label] += 1
             b["scores"].append(res.score)
             b["topics"][res.topic][res.label] += 1
             b["keywords"].append(res.keywords)
 
     previous = window.previous_processed()
-    prev = {a.unit_id: a for a in previous.aggregates} if previous else {}
+    prev = {(a.unit_id, a.course_code): a for a in previous.aggregates} if previous else {}
 
     created = []
-    for unit_id, b in buckets.items():
+    for (unit_id, course_code), b in buckets.items():
         total = len(b["scores"])
         pos, neg, neu = (b["labels"][k] for k in ("positive", "negative", "neutral"))
         agg = WeeklyAggregate(
             window_id=window.id,
             unit_id=unit_id,
+            course_code=course_code,
             total=total,
             positive=pos,
             negative=neg,
@@ -90,7 +100,7 @@ def build_aggregates(window):
             )),
             keywords_json=dump_json(top_terms(b["keywords"], limit=15)),
         )
-        before = prev.get(unit_id)
+        before = prev.get((unit_id, course_code))
         if before is not None and before.total:
             agg.delta_negative_share = round(agg.negative_share - before.negative_share, 4)
             agg.delta_avg_score = round(agg.avg_score - before.avg_score, 4)
@@ -121,7 +131,12 @@ def evaluate_alerts(window):
     aggregates = (
         WeeklyAggregate.query.filter_by(window_id=window.id)
         .outerjoin(Unit, WeeklyAggregate.unit_id == Unit.id)
-        .filter(db.or_(WeeklyAggregate.unit_id.is_(None), Unit.unit_type.in_(("course", "office"))))
+        .outerjoin(Curriculum, WeeklyAggregate.course_code == Curriculum.course_code)
+        .filter(db.or_(
+            WeeklyAggregate.unit_id.is_(None),
+            WeeklyAggregate.course_code.isnot(None),
+            Unit.unit_type.in_(("course", "office")),
+        ))
         .all()
     )
     created = []
@@ -137,7 +152,8 @@ def evaluate_alerts(window):
     for agg in aggregates:
         if agg.total < min_n:
             continue  # too few comments to say anything without identifying students
-        where = agg.unit.code if agg.unit else "University-wide"
+        where = (agg.course.course_title if agg.course_code
+                 else (agg.unit.code if agg.unit else "University-wide"))
 
         if agg.delta_negative_share is not None and agg.delta_negative_share >= spike:
             raise_alert(agg, "negative_spike", "high" if agg.delta_negative_share >= 2 * spike else "medium",

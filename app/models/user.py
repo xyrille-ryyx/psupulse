@@ -27,6 +27,9 @@ class User(UserMixin, db.Model):
     active = db.Column(db.Boolean, default=True, nullable=False)
     created_at = db.Column(db.DateTime, default=now, nullable=False)
     last_login = db.Column(db.DateTime)
+    track = db.Column(db.String(10), nullable=True)  # 'WMT' or 'DA'
+    year_level = db.Column(db.Integer, nullable=True)
+    semester = db.Column(db.Integer, nullable=True)
 
     units = db.relationship("Unit", secondary=user_units, backref="users", order_by="Unit.code")
 
