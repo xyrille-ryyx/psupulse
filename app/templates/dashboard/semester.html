@@ -6,15 +6,13 @@
 
 <div class="toolbar">
   <form class="filters" method="get">
-    <div class="field grid-2">
-      <label for="year_level">Year level</label>
+    <div class="field grid-2" style="display:flex; align-items:center; gap:20px;">
       <select id="year_level" name="year_level" onchange="this.form.submit()">
-        <option value="">Select year</option>
+        <option value="">Year level</option>
         {% for y in range(1, 5) %}<option value="{{ y }}" {{ 'selected' if y == year_level }}>{{ y }}</option>{% endfor %}
       </select>
-      <label for="semester">Semester</label>
       <select id="semester" name="semester" onchange="this.form.submit()">
-        <option value="">Select semester</option>
+        <option value="">Semester</option>
         {% for s in range(1, 3) %}<option value="{{ s }}" {{ 'selected' if s == semester }}>{{ s }}</option>{% endfor %}
       </select>
     </div>

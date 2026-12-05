@@ -81,15 +81,6 @@ the contents of `database/curriculum_migration.sql` → **Go**.
 mysql -u root -p psupulse < database\curriculum_migration.sql
 ```
 
-### 2. Seed the curriculum data
-
-Loads `database/curriculum.csv` (61 rows) into the `curriculum` table. Uses
-`INSERT … ON DUPLICATE KEY UPDATE`, so running it twice never creates duplicates.
-
-```powershell
-python scripts\seed_curriculum.py
-```
-
 ### 3. Set a student's track and term
 
 A student sees courses for their own track (`WMT` or `DA`), year level and semester.

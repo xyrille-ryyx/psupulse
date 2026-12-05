@@ -36,9 +36,9 @@ def _highlights(overall, unit_rows):
             f"{overall['total']} comments this week: {overall['positive_share'] * 100:.0f}% positive, "
             f"{overall['negative_share'] * 100:.0f}% negative, {overall['neutral_share'] * 100:.0f}% neutral."
         )
-        if overall["delta_negative_share"] is not None:
-            direction = "up" if overall["delta_negative_share"] > 0 else "down"
-            notes.append(f"Negative share is {direction} {abs(overall['delta_negative_share']) * 100:.0f} "
+        if overall.get("delta_negative_share") is not None:
+            direction = "up" if overall.get("delta_negative_share", 0) > 0 else "down"
+            notes.append(f"Negative share is {direction} {abs(overall.get('delta_negative_share', 0)) * 100:.0f} "
                          "points from last week.")
         concerns = [t for t in overall["topics"] if t["topic"] != "general" and t["negative"]]
         if concerns:
@@ -236,7 +236,55 @@ def build_monthly_summary(year, month):
         "overall": overall,
         "units": unit_rows,
         "highlights": _highlights(overall, unit_rows),
+        "interventions": _interventions(overall),
     }
+
+
+def _interventions(overall):
+    """Return intervention suggestions based on overall sentiment."""
+    if not overall or overall["suppressed"]:
+        return None
+    neg = overall["negative_share"]
+    pos = overall["positive_share"]
+    score = overall["avg_score"]
+    items = []
+    if neg >= 0.40:
+        items.append({
+            "tone": "alert",
+            "label": "High negative sentiment",
+            "message": f"{neg * 100:.0f}% of comments this month are negative. "
+                       "Consider reviewing the top negative topics and scheduling "
+                       "a follow-up with the affected units."
+        })
+    if score < -0.2:
+        items.append({
+            "tone": "alert",
+            "label": "Low average score",
+            "message": f"Average sentiment score is {score:+.2f} (below -0.2 threshold). "
+                       "Prioritize units with the most negative trends for intervention."
+        })
+    if pos >= 0.60:
+        items.append({
+            "tone": "success",
+            "label": "Strong positive sentiment",
+            "message": f"{pos * 100:.0f}% of comments this month are positive. "
+                       "Acknowledge and reinforce practices in the top-performing units."
+        })
+    if score > 0.2:
+        items.append({
+            "tone": "success",
+            "label": "Healthy average score",
+            "message": f"Average sentiment score is {score:+.2f}. Maintain current practices "
+                       "and monitor for any downward trends."
+        })
+    if not items:
+        items.append({
+            "tone": "info",
+            "label": "Mixed sentiment",
+            "message": "Sentiment is balanced this month. Continue monitoring weekly trends "
+                       "for any emerging concerns."
+        })
+    return items
 
 
 def build_semestral_summary(year_level, semester):

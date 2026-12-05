@@ -257,13 +257,6 @@ def comments():
         query = query.filter(Feedback.semester == semester)
 
     is_university_wide = unit_id is None and course_code is None and subject_id is None
-    has_unit_filter = unit is not None
-
-    if has_unit_filter:
-        # Exclude office feedback (no course/subject link) when viewing a unit
-        query = query.filter(
-            db.or_(Feedback.course_code.isnot(None), Feedback.subject_id.isnot(None))
-        )
 
     if not is_university_wide:
         # Office-topic comments are only shown in university-wide view
