@@ -11,13 +11,18 @@ from app.ml import analyze, engine_status
 from app.ml.evaluation import cohens_kappa, evaluate
 from app.ml.pipeline import get_primary_analyzer
 from app.ml.sentiment import wordcount_analyzer
-from app.models import (AccessLog, Alert, ChangeLog, Feedback, FeedbackWindow, Report, Unit, User)
+from app.models import (AccessLog, Alert, ChangeLog, Curriculum, Feedback, FeedbackWindow, Report, Unit, User,
+                        UserUnit, StudentSubject, FacultySubject)
 from app.models.base import now
 from app.utils.audit import log_change
 from app.utils.decorators import roles_required
 from app.utils.processing import process_window
-from app.utils.reports import generate_report
+from app.utils.reports import generate_report, generate_semester_report
 from app.utils.settings import DEFAULTS, all_settings, get_setting, set_setting
+from app.utils.subjects import (assign_student_subject, assign_faculty_subject,
+                                get_all_faculty, get_all_students, get_curriculum_by_term,
+                                remove_student_subject, remove_faculty_subject,
+                                validate_faculty_subject, validate_student_subject)
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
 
@@ -46,8 +51,13 @@ def index():
 
 
 # --------------------------------------------------------------------------- users
-def _assign_units(user, unit_ids):
-    user.units = Unit.query.filter(Unit.id.in_(unit_ids or [-1])).all()
+def _assign_units(user, unit_ids, year_level=None, semester=None):
+    """Replace all unit assignments for a user, optionally scoped to a term.
+    NULL year_level/semester means the assignment applies to all terms."""
+    UserUnit.query.filter_by(user_id=user.id).delete()
+    for uid in (unit_ids or []):
+        db.session.add(UserUnit(user_id=user.id, unit_id=uid,
+                                year_level=year_level, semester=semester))
 
 
 def _unit_tree():
@@ -82,7 +92,8 @@ def user_create():
         user = User(username=username, full_name=f["full_name"].strip(),
                     email=f.get("email", "").strip() or None, role=f["role"])
         user.set_password(f["password"])
-        _assign_units(user, f.getlist("unit_ids", type=int))
+        _assign_units(user, f.getlist("unit_ids", type=int),
+                      f.get("year_level", type=int), f.get("semester", type=int))
         db.session.add(user)
         db.session.commit()
         flash(f"User '{username}' created.", "success")
@@ -92,13 +103,21 @@ def user_create():
 @bp.route("/users/<int:user_id>", methods=["GET", "POST"])
 def user_edit(user_id):
     user = db.get_or_404(User, user_id)
+    # Pre-select the term from the user's existing assignments (first non-None term).
+    term_yl = term_sm = None
+    for uu in user.user_unit_assignments:
+        if uu.year_level is not None or uu.semester is not None:
+            term_yl = uu.year_level
+            term_sm = uu.semester
+            break
     if request.method == "POST":
         f = request.form
         user.full_name = f.get("full_name", user.full_name).strip()
         user.email = f.get("email", "").strip() or None
         if f.get("role") in User.ROLES and user.id != current_user.id:
             user.role = f["role"]
-        _assign_units(user, f.getlist("unit_ids", type=int))
+        _assign_units(user, f.getlist("unit_ids", type=int),
+                      f.get("year_level", type=int), f.get("semester", type=int))
         if f.get("password"):
             if len(f["password"]) < 8:
                 flash("New password must be at least 8 characters.", "error")
@@ -107,7 +126,8 @@ def user_edit(user_id):
         db.session.commit()
         flash("User updated.", "success")
         return redirect(url_for("admin.users"))
-    return render_template("admin/user_edit.html", user=user, **_unit_tree())
+    return render_template("admin/user_edit.html", user=user, **_unit_tree(),
+                           term_yl=term_yl, term_sm=term_sm)
 
 
 @bp.route("/users/<int:user_id>/toggle", methods=["POST"])
@@ -232,6 +252,44 @@ def window_action(window_id, action):
     return redirect(url_for("admin.windows"))
 
 
+# --------------------------------------------------------------------------- end of semester
+@bp.route("/semester/close", methods=["POST"])
+@roles_required("admin")
+def semester_close():
+    """Lock a term and generate its semestral report when all windows are processed."""
+    f = request.form
+    year_level = f.get("year_level", type=int)
+    semester = f.get("semester", type=int)
+    if not year_level or not semester:
+        flash("Please provide year level and semester.", "error")
+        return redirect(url_for("admin.windows"))
+
+    from app.models import Feedback, SemesterAggregate, SemesterReport
+    from app.utils.reports import build_semestral_summary, generate_semester_report
+
+    term_windows = (FeedbackWindow.query.join(Feedback, Feedback.window_id == FeedbackWindow.id)
+                    .filter(Feedback.year_level == year_level, Feedback.semester == semester,
+                            FeedbackWindow.status == "processed")
+                    .distinct().all())
+    all_windows = (FeedbackWindow.query.join(Feedback, Feedback.window_id == FeedbackWindow.id)
+                   .filter(Feedback.year_level == year_level, Feedback.semester == semester)
+                   .distinct().all())
+    if not all_windows:
+        flash("No feedback windows found for this term.", "error")
+        return redirect(url_for("admin.windows"))
+    if len(term_windows) != len(all_windows):
+        flash("Not all windows for this term are processed yet.", "error")
+        return redirect(url_for("admin.windows"))
+
+    report = generate_semester_report(year_level, semester, current_user)
+    if report:
+        db.session.commit()
+        flash(f"Semestral report generated for Year {year_level} Semester {semester}.", "success")
+    else:
+        flash("No data to report for this term.", "error")
+    return redirect(url_for("admin.windows"))
+
+
 # --------------------------------------------------------------------------- settings & governance
 @bp.route("/settings", methods=["GET", "POST"])
 def settings():
@@ -318,4 +376,169 @@ def analyzer():
             result = analyze(sample)
             result["baseline"] = wordcount_analyzer.score(sample).label
     return render_template("admin/analyzer.html", sample=sample, result=result, evaluation=evaluation,
-                           engine=engine_status())
+                            engine=engine_status())
+
+
+# --------------------------------------------------------------------------- curriculum management
+@bp.route("/subjects")
+def subjects():
+    """Centralized curriculum subject catalog view."""
+    year_level = request.args.get("year_level", type=int)
+    semester = request.args.get("semester", type=int)
+    search = request.args.get("q", "").strip()
+
+    query = Curriculum.query
+    if year_level:
+        query = query.filter_by(year_level=year_level)
+    if semester:
+        query = query.filter_by(semester=semester)
+    if search:
+        like = f"%{search}%"
+        query = query.filter(db.or_(Curriculum.course_code.ilike(like),
+                                    Curriculum.course_title.ilike(like)))
+    subjects = query.order_by(Curriculum.year_level, Curriculum.semester, Curriculum.course_code).all()
+    return render_template("admin/subjects.html", subjects=subjects,
+                           year_level=year_level, semester=semester, search=search)
+
+
+# --------------------------------------------------------------------------- student subject assignments
+@bp.route("/assignments/students", methods=["GET", "POST"])
+def assign_students():
+    """Manage student-subject assignments."""
+    if request.method == "POST":
+        f = request.form
+        action = f.get("action")
+        student_id = f.get("student_id", type=int)
+        subject_code = f.get("subject_code", "").strip()
+        year_level = f.get("year_level", type=int)
+        semester = f.get("semester", type=int)
+
+        if action == "assign":
+            if not all([student_id, subject_code, year_level, semester]):
+                flash("All fields are required for assignment.", "error")
+            elif not validate_student_subject(student_id, subject_code, year_level, semester):
+                subj = Curriculum.query.filter_by(course_code=subject_code).first()
+                if not subj:
+                    flash(f"Subject '{subject_code}' not found in curriculum.", "error")
+                else:
+                    assign_student_subject(student_id, subject_code, year_level, semester)
+                    db.session.commit()
+                    flash(f"Assigned {subject_code} to student {student_id}.", "success")
+            else:
+                flash("This student is already assigned to that subject for the term.", "error")
+        elif action == "remove":
+            if not all([student_id, subject_code, year_level, semester]):
+                flash("All fields are required for removal.", "error")
+            else:
+                removed = remove_student_subject(student_id, subject_code, year_level, semester)
+                db.session.commit()
+                if removed:
+                    flash(f"Removed {subject_code} from student {student_id}.", "success")
+                else:
+                    flash("No matching assignment found.", "error")
+        return redirect(url_for("admin.assign_students"))
+
+    students = get_all_students()
+    terms = db.session.query(StudentSubject.year_level, StudentSubject.semester)\
+        .distinct().order_by(StudentSubject.year_level, StudentSubject.semester).all()
+    curriculum_terms = db.session.query(Curriculum.year_level, Curriculum.semester)\
+        .distinct().order_by(Curriculum.year_level, Curriculum.semester).all()
+
+    # Build curriculum_by_term for the subject select dropdown.
+    curriculum_by_term = {}
+    for yt, st in curriculum_terms:
+        curriculum_by_term[(yt, st)] = (Curriculum.query.filter_by(year_level=yt, semester=st)
+                                        .order_by(Curriculum.course_code).all())
+
+    # Build per-student assignment data
+    student_data = []
+    for s in students:
+        assignments = (db.session.query(StudentSubject, Curriculum)
+                       .join(Curriculum, StudentSubject.subject_code == Curriculum.course_code)
+                       .filter(StudentSubject.student_id == s.id)
+                       .order_by(Curriculum.year_level, Curriculum.semester, Curriculum.course_code)
+                       .all())
+        subjects = [{"code": a.subject_code, "title": c.course_title,
+                     "units": c.units, "year_level": a.year_level, "semester": a.semester}
+                    for a, c in assignments]
+        total_units = sum(sbj["units"] for sbj in subjects if sbj["units"])
+        student_data.append({
+            "user": s,
+            "subjects": subjects,
+            "total_units": total_units,
+        })
+
+    return render_template("admin/assign_students.html",
+                           students=student_data, terms=terms,
+                           curriculum_terms=curriculum_terms,
+                           curriculum_by_term=curriculum_by_term)
+
+
+# --------------------------------------------------------------------------- faculty subject assignments
+@bp.route("/assignments/faculty", methods=["GET", "POST"])
+def assign_faculty():
+    """Manage faculty-subject assignments."""
+    if request.method == "POST":
+        f = request.form
+        action = f.get("action")
+        faculty_id = f.get("faculty_id", type=int)
+        subject_code = f.get("subject_code", "").strip()
+        year_level = f.get("year_level", type=int)
+        semester = f.get("semester", type=int)
+
+        if action == "assign":
+            if not all([faculty_id, subject_code, year_level, semester]):
+                flash("All fields are required for assignment.", "error")
+            elif not validate_faculty_subject(faculty_id, subject_code, year_level, semester):
+                subj = Curriculum.query.filter_by(course_code=subject_code).first()
+                if not subj:
+                    flash(f"Subject '{subject_code}' not found in curriculum.", "error")
+                else:
+                    assign_faculty_subject(faculty_id, subject_code, year_level, semester)
+                    db.session.commit()
+                    flash(f"Assigned {subject_code} to faculty {faculty_id}.", "success")
+            else:
+                flash("This faculty is already assigned to that subject for the term.", "error")
+        elif action == "remove":
+            if not all([faculty_id, subject_code, year_level, semester]):
+                flash("All fields are required for removal.", "error")
+            else:
+                removed = remove_faculty_subject(faculty_id, subject_code, year_level, semester)
+                db.session.commit()
+                if removed:
+                    flash(f"Removed {subject_code} from faculty {faculty_id}.", "success")
+                else:
+                    flash("No matching assignment found.", "error")
+        return redirect(url_for("admin.assign_faculty"))
+
+    faculty = get_all_faculty()
+    terms = db.session.query(FacultySubject.year_level, FacultySubject.semester)\
+        .distinct().order_by(FacultySubject.year_level, FacultySubject.semester).all()
+    curriculum_terms = db.session.query(Curriculum.year_level, Curriculum.semester)\
+        .distinct().order_by(Curriculum.year_level, Curriculum.semester).all()
+
+    curriculum_by_term = {}
+    for yt, st in curriculum_terms:
+        curriculum_by_term[(yt, st)] = (Curriculum.query.filter_by(year_level=yt, semester=st)
+                                        .order_by(Curriculum.course_code).all())
+
+    # Build per-faculty assignment data
+    faculty_data = []
+    for f_user in faculty:
+        assignments = (db.session.query(FacultySubject, Curriculum)
+                       .join(Curriculum, FacultySubject.subject_code == Curriculum.course_code)
+                       .filter(FacultySubject.faculty_id == f_user.id)
+                       .order_by(Curriculum.year_level, Curriculum.semester, Curriculum.course_code)
+                       .all())
+        subjects = [{"code": a.subject_code, "title": c.course_title,
+                     "year_level": a.year_level, "semester": a.semester}
+                    for a, c in assignments]
+        faculty_data.append({
+            "user": f_user,
+            "subjects": subjects,
+        })
+
+    return render_template("admin/assign_faculty.html",
+                           faculty=faculty_data, terms=terms,
+                           curriculum_by_term=curriculum_by_term)
+

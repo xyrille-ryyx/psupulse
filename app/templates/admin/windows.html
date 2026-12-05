@@ -51,4 +51,27 @@
     </tbody>
   </table></div>
 </div>
+
+<div class="card" style="margin-top:1.25rem">
+  <div class="card-head">{{ card_title("calendar", "Close a semester") }}</div>
+  <form method="post" action="{{ url_for('admin.semester_close') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field grid-2">
+      <label for="year_level">Year level</label>
+      <select id="year_level" name="year_level">
+        <option value="1">First Year</option>
+        <option value="2">Second Year</option>
+        <option value="3">Third Year</option>
+        <option value="4">Fourth Year</option>
+      </select>
+      <label for="semester">Semester</label>
+      <select id="semester" name="semester">
+        <option value="1">1st Semester</option>
+        <option value="2">2nd Semester</option>
+      </select>
+    </div>
+    <p class="small muted">Generates a semestral report once all windows for the term are processed. The report can then be viewed under Dashboard → Semester report.</p>
+    <button class="btn" type="submit">Generate semestral report</button>
+  </form>
+</div>
 {% endblock %}

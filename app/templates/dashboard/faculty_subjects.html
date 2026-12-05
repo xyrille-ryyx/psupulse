@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% from "_macros.html" import card_title, filter_chips with context %}
+{% block page_title %}My Subjects{% endblock %}
+{% block page_subtitle %}Feedback received for your assigned subjects{% endblock %}
+{% block content %}
+
+<div class="toolbar">
+  <form class="filters" method="get">
+    <div class="field grid-2">
+      <label for="year_level">Year level</label>
+      <select id="year_level" name="year_level" onchange="this.form.submit()">
+        <option value="" {{ 'selected' if year_level is none }}>All terms</option>
+        {% for yl, sm in terms %}<option value="{{ yl }}" {{ 'selected' if yl == year_level }}>{{ yl }}</option>{% endfor %}
+      </select>
+      <label for="semester">Semester</label>
+      <select id="semester" name="semester" onchange="this.form.submit()">
+        <option value="" {{ 'selected' if semester is none }}>All semesters</option>
+        {% for yl, sm in terms %}<option value="{{ sm }}" {{ 'selected' if sm == semester }}>{{ sm }}</option>{% endfor %}
+      </select>
+    </div>
+  </form>
+  {% set chips = [] %}
+  {% if year_level %}{% set _ = chips.append(('year_level', 'Year', year_level)) %}{% endif %}
+  {% if semester %}{% set _ = chips.append(('semester', 'Semester', semester)) %}{% endif %}
+  {{ filter_chips('dashboard.faculty_subjects', chips) }}
+</div>
+
+{% if not subject_stats %}
+  <div class="card empty">
+    <span class="ci" style="margin:0 auto .75rem">{{ icon('chalkboard-teacher', 20) }}</span>
+    <h2>No subjects assigned yet</h2>
+    <p>Ask your Admin to assign curriculum subjects to you under Admin > Faculty Subjects.</p>
+  </div>
+{% else %}
+  <div class="card" style="margin-top:1rem">
+    <div class="card-head">{{ card_title('layers', 'Your Subjects & Feedback') }}</div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Code</th><th>Title</th><th class="num">Year</th><th class="num">Sem</th><th class="num">Feedback</th><th class="num">Positive</th><th class="num">Neutral</th><th class="num">Negative</th><th class="num">Avg Score</th><th>Read Comments</th></tr></thead>
+      <tbody>
+      {% for st in subject_stats %}
+        <tr>
+          <td><strong>{{ st.subject.course_code }}</strong></td>
+          <td>{{ st.subject.course_title }}</td>
+          <td class="num">{{ st.year_level }}</td>
+          <td class="num">{{ st.semester }}</td>
+          <td class="num">{{ st.total }}</td>
+          <td class="num">{{ st.positive }}</td>
+          <td class="num">{{ st.neutral }}</td>
+          <td class="num">{{ st.negative }}</td>
+          <td class="num">{{ '%.2f'|format(st.avg_score) }}</td>
+          <td>
+            <a class="btn btn-sm" href="{{ url_for('dashboard.comments', subject=st.subject.course_code, year_level=st.year_level, semester=st.semester) }}">View comments</a>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+{% endif %}
+
+{% endblock %}

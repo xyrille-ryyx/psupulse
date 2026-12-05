@@ -152,13 +152,14 @@ p { margin: 0 0 .75rem; }
 .seg .on, .seg .on:hover { background: var(--brand); color: #fff; box-shadow: 0 2px 8px rgba(11, 42, 218, .25); }
 
 /* ---------- stat cards ---------- */
-.stat { display: flex; gap: .9rem; align-items: flex-start; }
-.stat .ci { width: 46px; height: 46px; }
+.stat { display: flex; gap: .9rem; align-items: flex-start; height: 100%; }
+.stat .ci { width: 46px; height: 46px; flex-shrink: 0; }
 .stat .label { font-size: .85rem; color: var(--text-2); font-weight: 500; }
 .stat .value { font-size: 1.9rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; margin-top: .15rem; color: var(--text); }
 .stat .value.gold { color: var(--gold-deep); }
 .stat .value.blue { color: var(--brand); }
 .stat .sub { font-size: .8rem; color: var(--text-2); margin-top: .2rem; }
+.stat > div { display: flex; flex-direction: column; height: 100%; justify-content: space-between; }
 .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 7px; vertical-align: -1px; }
 .sw-pos { background: var(--pos); } .sw-neg { background: var(--neg); } .sw-neu { background: var(--neu); }
 .sw-hidden { background: repeating-linear-gradient(45deg, var(--neu) 0 2px, #fff 2px 5px); border: 1px solid var(--neu); }

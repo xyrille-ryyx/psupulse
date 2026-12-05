@@ -20,7 +20,7 @@
     </select>
   </div>
   {{ unit_filter(unit_choices, unit_id, can_overall) }}
-  {{ course_filter(course_choices, course_code) }}
+  {# {{ course_filter(course_choices, course_code) }} #}
 {% set chips = [] %}
 {% if window_param != default_window %}{% set _ = chips.append(('window', 'Week', window.label if window else 'All time')) %}{% endif %}
 {% if unit_id != default_unit_id %}{% set _ = chips.append(('unit', 'Unit', unit.code if unit else 'University-wide')) %}{% endif %}
@@ -36,9 +36,22 @@
 {% else %}
 <div class="grid grid-4">
   {{ stat_card('comments', 'Comments this week' if window else 'Comments, all time', agg.total, 'Average score %+.2f (−1 to +1)'|format(agg.avg_score)) }}
-  {{ stat_card('smile', 'Positive', agg.positive_share|pct, agg.positive ~ ' comments', value_tone='blue') }}
-  {{ stat_card('frown', 'Negative', agg.negative_share|pct, agg.negative ~ ' comments' ~ ((' · ' ~ (agg.delta_negative_share|signed_pts) ~ ' vs last week') if agg.delta_negative_share is not none else ''), tone='gold', value_tone='gold') }}
-  {{ stat_card('meh', 'Neutral', agg.neutral_share|pct, agg.neutral ~ ' comments', tone='gray') }}
+  {% if unit_id %}
+    {% set pos_href = url_for('dashboard.comments', sentiment='positive', window=window_param, unit=unit_id) %}
+    {% set neg_href = url_for('dashboard.comments', sentiment='negative', window=window_param, unit=unit_id) %}
+    {% set neu_href = url_for('dashboard.comments', sentiment='neutral', window=window_param, unit=unit_id) %}
+  {% elif course_code %}
+    {% set pos_href = url_for('dashboard.comments', sentiment='positive', window=window_param, course=course_code) %}
+    {% set neg_href = url_for('dashboard.comments', sentiment='negative', window=window_param, course=course_code) %}
+    {% set neu_href = url_for('dashboard.comments', sentiment='neutral', window=window_param, course=course_code) %}
+  {% else %}
+    {% set pos_href = url_for('dashboard.comments', sentiment='positive', window=window_param) %}
+    {% set neg_href = url_for('dashboard.comments', sentiment='negative', window=window_param) %}
+    {% set neu_href = url_for('dashboard.comments', sentiment='neutral', window=window_param) %}
+  {% endif %}
+  <a href="{{ pos_href }}">{{ stat_card('smile', 'Positive', agg.positive_share|pct, agg.positive ~ ' comments', value_tone='blue') }}</a>
+  <a href="{{ neg_href }}">{{ stat_card('frown', 'Negative', agg.negative_share|pct, agg.negative ~ ' comments' ~ ((' · ' ~ (agg.delta_negative_share|signed_pts) ~ ' vs last week') if agg.delta_negative_share is not none else ''), tone='gold', value_tone='gold') }}</a>
+  <a href="{{ neu_href }}">{{ stat_card('meh', 'Neutral', agg.neutral_share|pct, agg.neutral ~ ' comments', tone='gray') }}</a>
 </div>
 {% endif %}
 
@@ -54,9 +67,10 @@
     </div>
   </div>
   <div class="split">
-    <div class="panel">
-      <div class="chart-box tall"><canvas id="trend-chart" aria-label="Weekly sentiment trend" role="img"></canvas></div>
-    </div>
+      <div class="panel">
+        <div class="chart-box tall"><canvas id="trend-chart" aria-label="Weekly sentiment trend" role="img"></canvas></div>
+        <p class="small muted" style="margin-top:.5rem">Legend: blue = Positive, gold = Negative, gray = Neutral. Shows the share (or count) of comments each week. Weeks with fewer than {{ min_n }} comments are hidden for privacy.</p>
+      </div>
     <div>
       <p class="side-title">Legend</p>
       <ul class="legend-list">
@@ -89,9 +103,10 @@
     <a class="pill-btn" href="{{ url_for('dashboard.comments', window=comment_args.window, unit=comment_args.unit if comment_args.unit else none, course=comment_args.course if comment_args.course else none) }}">{{ icon('comments', 16) }} Read comments</a>
   </div>
   <div class="split">
-    <div class="panel">
-      <div class="chart-box tall"><canvas id="topic-chart" aria-label="Comments by topic and sentiment" role="img"></canvas></div>
-    </div>
+      <div class="panel">
+        <div class="chart-box tall"><canvas id="topic-chart" aria-label="Comments by topic and sentiment" role="img"></canvas></div>
+        <p class="small muted" style="margin-top:.5rem">Each bar is a topic, stacked by sentiment color — blue Positive, gold Negative, gray Neutral. How many comments mention each topic and how students felt about them.</p>
+      </div>
     <div>
       <p class="side-title">{{ 'Topics this week' if window else 'Topics, all time' }}</p>
       <div class="table-wrap"><table>

@@ -27,6 +27,7 @@ class Alert(db.Model):
     status = db.Column(db.String(20), default="open", nullable=False, index=True)
     action_notes = db.Column(db.Text)
     public_note = db.Column(db.Boolean, default=False, nullable=False)  # shown to students as "You said, we did"
+    suggested_action = db.Column(db.String(500), nullable=True)  # system-suggested intervention
     handled_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
     created_at = db.Column(db.DateTime, default=now, nullable=False)
     updated_at = db.Column(db.DateTime, default=now, onupdate=now, nullable=False)

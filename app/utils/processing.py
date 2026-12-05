@@ -10,6 +10,7 @@ from app.ml import analyze_batch
 from app.ml.keywords import top_terms
 from app.models import Alert, Curriculum, Feedback, SentimentResult, Unit, WeeklyAggregate
 from app.models.base import dump_json, now
+from app.utils.interventions import get_suggestion
 from app.utils.settings import get_setting
 
 
@@ -145,7 +146,8 @@ def evaluate_alerts(window):
         if (agg.unit_id, alert_type, topic) in existing:
             return
         alert = Alert(window_id=window.id, unit_id=agg.unit_id, alert_type=alert_type,
-                      severity=severity, message=message[:255], metric=metric, topic=topic)
+                      severity=severity, message=message[:255], metric=metric, topic=topic,
+                      suggested_action=get_suggestion(topic, severity) if topic else None)
         db.session.add(alert)
         created.append(alert)
 

@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_macros.html" import card_title with context %}
+{% block page_title %}Faculty Ranking{% endblock %}
+{% block page_subtitle %}Faculty ranked by weighted average student sentiment for Year {{ year_level or '?' }}, Semester {{ semester or '?' }}{% endblock %}
+{% block content %}
+
+<div class="toolbar">
+  <form class="filters" method="get">
+    <div class="field grid-2">
+      <label for="year_level">Year level</label>
+      <select id="year_level" name="year_level" onchange="this.form.submit()">
+        <option value="">Select year</option>
+        {% for y in range(1, 5) %}<option value="{{ y }}" {{ 'selected' if y == year_level }}>{{ y }}</option>{% endfor %}
+      </select>
+      <label for="semester">Semester</label>
+      <select id="semester" name="semester" onchange="this.form.submit()">
+        <option value="">Select semester</option>
+        {% for s in range(1, 3) %}<option value="{{ s }}" {{ 'selected' if s == semester }}>{{ s }}</option>{% endfor %}
+      </select>
+    </div>
+  </form>
+</div>
+
+{% if not year_level or not semester %}
+  <div class="card empty">
+    <span class="ci" style="margin:0 auto .75rem">{{ icon('users', 20) }}</span>
+    <h2>Select a term to view faculty ranking</h2>
+    <p>Faculty are ranked by their courses' weighted average sentiment score for the term. Only faculty with at least {{ min_group_size or 5 }} comments qualify.</p>
+  </div>
+{% elif rankings %}
+  <div class="card" style="margin-top:1.25rem">
+    <div class="card-head">{{ card_title('users', 'Faculty ranking') }}</div>
+    <div class="table-wrap"><table>
+      <thead><tr><th class="num">Rank</th><th>Faculty</th><th class="num">Avg score</th><th class="num">Comments</th><th>Courses</th></tr></thead>
+      <tbody>
+      {% for f in rankings %}
+        <tr>
+          <td class="num">{{ f.rank }}</td>
+          <td>{{ f.full_name }} <span class="muted small">({{ f.username }})</span></td>
+          <td class="num">{{ '%.2f'|format(f.avg_score) }}</td>
+          <td class="num">{{ f.total_comments }}</td>
+          <td>{{ f.units|join(', ') }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+{% else %}
+  <div class="card empty">
+    <span class="ci" style="margin:0 auto .75rem">{{ icon('users', 20) }}</span>
+    <h2>No faculty data for this term</h2>
+    <p>No faculty met the minimum comment threshold for Year {{ year_level }} Semester {{ semester }}.</p>
+  </div>
+{% endif %}
+
+{% endblock %}

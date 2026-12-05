@@ -1,14 +1,20 @@
 """Feedback Collection Module: weekly, anonymous comments on enrolled courses and on
-transactions made at university offices (cashier, registrar, ...)."""
+transactions made at university offices (cashier, registrar, ...).
+
+Students now submit feedback only for subjects assigned to them by the Admin
+(via student_subjects). The year/semester dropdown is removed; the student's
+assigned subjects for the current open window's term are shown instead.
+"""
 from datetime import date
 
 from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user
+from sqlalchemy import or_
 
 from app.extensions import db
 from app.models import Alert, Curriculum, Feedback, FeedbackWindow, SubmissionToken, Unit
+from app.models.subject_assignments import StudentSubject
 from app.models.unit import COMMON_TRANSACTIONS
-from app.utils.curriculum import get_courses_for_student
 from app.utils.decorators import roles_required
 from app.utils.privacy import scrub_pii, submission_token
 
@@ -24,47 +30,61 @@ def _offices():
     return Unit.query.filter_by(unit_type="office").order_by(Unit.name).all()
 
 
-def _curriculum_for_term(year, sem):
-    """Curriculum courses the current student may see for a term, ordered by course_code."""
-    return get_courses_for_student(current_user.track, year, sem, eligible_only=True)
+def _student_assigned_subjects():
+    """Curriculum subjects assigned to the current student for their term,
+    joined with any existing assignment year/semester info."""
+    return (
+        db.session.query(Curriculum, StudentSubject.year_level, StudentSubject.semester)
+        .join(StudentSubject, StudentSubject.subject_code == Curriculum.course_code)
+        .filter(
+            StudentSubject.student_id == current_user.id,
+            Curriculum.feedback_eligible == True,  # noqa: E712
+        )
+        .order_by(Curriculum.year_level, Curriculum.semester, Curriculum.course_code)
+        .all()
+    )
 
 
-def _valid_course_codes(year, sem):
-    """Set of course_code values the current student may submit feedback for in a term."""
-    return {c.course_code for c in _curriculum_for_term(year, sem)}
+def _assigned_subject_codes():
+    """Set of subject_code values the current student may submit feedback for."""
+    rows = _student_assigned_subjects()
+    return {r[0].course_code for r in rows}
 
 
-def _already_submitted(window, unit_id):
-    token = submission_token(current_user.id, window.id, unit_id)
+def _already_submitted(window, subject_code):
+    token = submission_token(current_user.id, window.id, subject_code)
     return SubmissionToken.query.filter_by(token_hash=token).first() is not None
 
 
 @bp.route("/api/curriculum", methods=["GET"])
 @roles_required("student")
 def api_curriculum():
-    """JSON course list for a term. Track rules enforced server-side; never trust the browser."""
-    year = request.args.get("year", type=int)
-    sem = request.args.get("sem", type=int)
-    if year is None or sem is None or year < 1 or year > 4 or sem < 1 or sem > 2:
-        return jsonify({"error": "Invalid year or semester."}), 400
+    """JSON list of the current student's assigned subjects for feedback.
 
-    courses = _curriculum_for_term(year, sem)
-
+    Replaces the old term-based curriculum endpoint. Only subjects assigned
+    to this student via StudentSubject are returned, enforced server-side.
+    """
+    rows = _student_assigned_subjects()
     window = _open_window()
     sent_codes = set()
     if window:
-        for c in courses:
-            token = submission_token(current_user.id, window.id, c.course_code)
+        for subj, yl, sem in rows:
+            token = submission_token(current_user.id, window.id, subj.course_code)
             if SubmissionToken.query.filter_by(token_hash=token).first():
-                sent_codes.add(c.course_code)
+                sent_codes.add(subj.course_code)
 
     return jsonify([
         {
-            "course_code": c.course_code,
-            "course_title": c.course_title,
-            "already_sent": c.course_code in sent_codes,
+            "course_code": subj.course_code,
+            "course_title": subj.course_title,
+            "year_level": subj.year_level,
+            "semester": subj.semester,
+            "units": subj.units,
+            "assigned_year_level": yl,
+            "assigned_semester": sem,
+            "already_sent": subj.course_code in sent_codes,
         }
-        for c in courses
+        for subj, yl, sem in rows
     ])
 
 
@@ -74,19 +94,26 @@ def submit():
     window = _open_window()
     offices = _offices()
 
-    # Default term: student's profile, else Fourth Year / 1st Semester.
-    default_year = current_user.year_level or 4
-    default_semester = current_user.semester or 1
+    # Student's assigned subjects for feedback (server-side source of truth).
+    assigned_rows = _student_assigned_subjects()
+    assigned_subjects = [r[0] for r in assigned_rows]
+    assigned_codes = {s.course_code for s in assigned_subjects}
 
-    default_courses = _curriculum_for_term(default_year, default_semester)
+    # Determine the term from assignments (first assignment's year/semester).
+    if assigned_rows:
+        default_year = assigned_rows[0][1] or current_user.year_level or 4
+        default_semester = assigned_rows[0][2] or current_user.semester or 1
+    else:
+        default_year = current_user.year_level or 4
+        default_semester = current_user.semester or 1
 
-    # Already-sent set for the default term (server-rendered course list).
+    # Already-sent set for the assigned subjects.
     sent_codes = set()
     if window:
-        for c in default_courses:
-            token = submission_token(current_user.id, window.id, c.course_code)
+        for subj in assigned_subjects:
+            token = submission_token(current_user.id, window.id, subj.course_code)
             if SubmissionToken.query.filter_by(token_hash=token).first():
-                sent_codes.add(c.course_code)
+                sent_codes.add(subj.course_code)
 
     if request.method == "POST":
         if window is None:
@@ -96,18 +123,13 @@ def submit():
         selection = (request.form.get("unit_id") or "").strip()
         text = (request.form.get("comment") or "").strip()
         transaction = (request.form.get("transaction_type") or "").strip()
-        year_level = request.form.get("year_level", type=int)
-        semester = request.form.get("semester", type=int)
-        if year_level is None:
-            year_level = default_year
-        if semester is None:
-            semester = default_semester
         min_c, max_c = current_app.config["FEEDBACK_MIN_CHARS"], current_app.config["FEEDBACK_MAX_CHARS"]
         is_office = selection.isdigit() and int(selection) in {o.id for o in offices}
 
         if not selection:
-            flash("Please choose a course or university office.", "error")
+            flash("Please choose a subject or university office.", "error")
         elif is_office:
+            # Office feedback (unchanged behavior).
             if len(transaction) > 100:
                 flash("Please keep the transaction description under 100 characters.", "error")
             elif not (min_c <= len(text) <= max_c):
@@ -132,33 +154,46 @@ def submit():
                     flash(msg, "success")
                     return redirect(url_for("feedback.submit"))
         else:
-            # Course feedback: validate against the student's curriculum.
-            course_code = selection
-            if course_code not in _valid_course_codes(year_level, semester):
-                flash("Please choose a valid course for your year level and semester.", "error")
+            # Course/subject feedback: validate against student's assigned subjects.
+            subject_code = selection
+            if subject_code not in assigned_codes:
+                flash("Please choose a subject assigned to you by your Admin.", "error")
             elif not (min_c <= len(text) <= max_c):
                 flash(f"Your comment should be between {min_c} and {max_c} characters.", "error")
             else:
-                token = submission_token(current_user.id, window.id, course_code)
-                if SubmissionToken.query.filter_by(token_hash=token).first():
-                    flash("You already sent feedback for this course this week. Thank you!", "info")
+                # Backend re-validation: confirm the subject is assigned to this student for its term.
+                subj = Curriculum.query.filter_by(course_code=subject_code).first()
+                if not subj:
+                    flash("Invalid subject selected.", "error")
+                elif not StudentSubject.query.filter_by(
+                    student_id=current_user.id, subject_code=subject_code,
+                    year_level=subj.year_level, semester=subj.semester
+                ).first():
+                    flash("You are not assigned to this subject for your term.", "error")
                 else:
-                    clean, redacted = scrub_pii(text)
-                    today = date.today()
-                    db.session.add(SubmissionToken(window_id=window.id, token_hash=token, created_on=today))
-                    db.session.add(Feedback(window_id=window.id, unit_id=None,
-                                            course_code=course_code,
-                                            year_level=year_level,
-                                            semester=semester,
-                                            text=clean, pii_redacted=redacted, submitted_on=today))
-                    db.session.commit()
-                    msg = "Thank you! Your feedback was submitted anonymously."
-                    if redacted:
-                        msg += " We removed personal details (such as names, numbers or emails) to protect your privacy."
-                    flash(msg, "success")
-                    return redirect(url_for("feedback.submit"))
+                    token = submission_token(current_user.id, window.id, subject_code)
+                    if SubmissionToken.query.filter_by(token_hash=token).first():
+                        flash("You already sent feedback for this subject this week. Thank you!", "info")
+                    else:
+                        clean, redacted = scrub_pii(text)
+                        today = date.today()
+                        db.session.add(SubmissionToken(window_id=window.id, token_hash=token, created_on=today))
+                        course_unit = Unit.query.filter_by(code=subject_code, unit_type="course").first()
+                        db.session.add(Feedback(window_id=window.id, unit_id=None,
+                                                course_id=course_unit.id if course_unit else None,
+                                                course_code=subject_code,
+                                                subject_id=subject_code,
+                                                year_level=subj.year_level,
+                                                semester=subj.semester,
+                                                text=clean, pii_redacted=redacted, submitted_on=today))
+                        db.session.commit()
+                        msg = "Thank you! Your feedback was submitted anonymously."
+                        if redacted:
+                            msg += " We removed personal details (such as names, numbers or emails) to protect your privacy."
+                        flash(msg, "success")
+                        return redirect(url_for("feedback.submit"))
 
-    # Server-rendered status for the default term.
+    # Server-rendered status for assigned subjects.
     office_status = {o.id: _already_submitted(window, o.id) for o in offices} if window else {}
 
     # "You said, we did": actions that staff chose to share publicly.
@@ -169,7 +204,7 @@ def submit():
 
     return render_template("feedback/submit.html",
                            window=window, offices=offices,
-                           default_courses=default_courses, sent_codes=sent_codes,
+                           assigned_subjects=assigned_subjects, sent_codes=sent_codes,
                            office_status=office_status,
                            default_year=default_year, default_semester=default_semester,
                            transactions=COMMON_TRANSACTIONS, actions=actions,

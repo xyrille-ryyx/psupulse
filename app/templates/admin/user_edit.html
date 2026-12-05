@@ -14,6 +14,18 @@
         <select id="ro" name="role" {{ 'disabled' if user.id == current_user.id }}>
           {% for k, v in role_labels.items() %}<option value="{{ k }}" {{ 'selected' if k == user.role }}>{{ v }}</option>{% endfor %}
         </select></div>
+      <div class="field grid-2">
+        <label for="yl">Year level</label>
+        <select id="yl" name="year_level">
+          <option value="" {{ 'selected' if term_yl is none }}>Any term</option>
+          {% for y in range(1, 5) %}<option value="{{ y }}" {{ 'selected' if y == term_yl }}>{{ y }}</option>{% endfor %}
+        </select>
+        <label for="sm">Semester</label>
+        <select id="sm" name="semester">
+          <option value="" {{ 'selected' if term_sm is none }}>Any term</option>
+          {% for s in range(1, 3) %}<option value="{{ s }}" {{ 'selected' if s == term_sm }}>{{ s }}</option>{% endfor %}
+        </select>
+      </div>
       <div class="field"><label for="pw">Reset password</label><input id="pw" name="password" type="password" minlength="8" placeholder="Leave blank to keep the current password"></div>
     </div>
     <div class="field">

@@ -1,13 +1,23 @@
 from app.extensions import db
 from app.models.base import now
 
-# USER may_access UNIT: enrolled courses (students), handled courses (faculty),
-# the department a head manages, or the office a staff member runs.
-user_units = db.Table(
-    "user_units",
-    db.Column("user_id", db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
-    db.Column("unit_id", db.Integer, db.ForeignKey("units.id", ondelete="CASCADE"), primary_key=True),
-)
+class UserUnit(db.Model):
+    """Links a user to a unit, optionally scoped to a year/semester.
+    NULL year_level/semester means the assignment applies to all terms.
+    """
+    __tablename__ = "user_units"
+    user_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    unit_id = db.Column(
+        db.Integer, db.ForeignKey("units.id", ondelete="CASCADE"), primary_key=True
+    )
+    year_level = db.Column(db.Integer, nullable=True, default=None)
+    semester = db.Column(db.Integer, nullable=True, default=None)
+    assigned_at = db.Column(db.DateTime, default=now, nullable=False)
+
+    user = db.relationship("User", back_populates="user_unit_assignments")
+    unit = db.relationship("Unit", back_populates="user_unit_assignments")
 
 
 # Created by init_db.py and database/psupulse.sql so students can rate transactions
@@ -52,6 +62,15 @@ class Unit(db.Model):
     parent = db.relationship(
         "Unit", remote_side=[id], backref=db.backref("children", order_by="Unit.code")
     )
+
+    user_unit_assignments = db.relationship(
+        "UserUnit", back_populates="unit", cascade="all, delete-orphan"
+    )
+
+    @property
+    def users(self):
+        """All users assigned to this unit across all terms."""
+        return sorted([a.user for a in self.user_unit_assignments], key=lambda u: u.username)
 
     @property
     def label(self):

@@ -50,6 +50,12 @@
         {{ rail_link('admin.settings', 'settings', 'Settings', request.endpoint == 'admin.settings') }}
         {{ rail_link('admin.changelog', 'history', 'Change log', request.endpoint == 'admin.changelog') }}
         {{ rail_link('admin.access_logs', 'shield', 'Access log', request.endpoint == 'admin.access_logs') }}
+        {{ rail_link('admin.subjects', 'book', 'Curriculum Subjects', request.endpoint == 'admin.subjects') }}
+        {{ rail_link('admin.assign_students', 'users', 'Student Subjects', request.endpoint == 'admin.assign_students') }}
+        {{ rail_link('admin.assign_faculty', 'chalkboard-teacher', 'Faculty Subjects', request.endpoint == 'admin.assign_faculty') }}
+        {{ rail_link('dashboard.semester', 'calendar', 'Semester report', request.endpoint == 'dashboard.semester') }}
+        {{ rail_link('dashboard.month', 'calendar', 'Monthly report', request.endpoint == 'dashboard.month') }}
+        {{ rail_link('dashboard.ranking', 'users', 'Faculty ranking', request.endpoint == 'dashboard.ranking') }}
       {% endif %}
     </nav>
     <div class="rail-foot">

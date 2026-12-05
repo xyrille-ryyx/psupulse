@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% from "_macros.html" import card_title, filter_chips with context %}
+{% block page_title %}Student Subject Assignments{% endblock %}
+{% block page_subtitle %}Assign curriculum subjects to students by year level and semester{% endblock %}
+{% block content %}
+
+<div class="toolbar">
+  <form class="filters" method="get">
+    <div class="field grid-2">
+      <label for="year_level">Year level</label>
+      <select id="year_level" name="year_level" onchange="this.form.submit()">
+        <option value="" {{ 'selected' if yl_filter is none }}>All years</option>
+        {% for y in range(1, 5) %}<option value="{{ y }}" {{ 'selected' if y == yl_filter }}>{{ y }}</option>{% endfor %}
+      </select>
+      <label for="semester">Semester</label>
+      <select id="semester" name="semester" onchange="this.form.submit()">
+        <option value="" {{ 'selected' if sm_filter is none }}>All semesters</option>
+        {% for s in range(1, 3) %}<option value="{{ s }}" {{ 'selected' if s == sm_filter }}>{{ s }}</option>{% endfor %}
+      </select>
+    </div>
+  </form>
+</div>
+
+{% if not students %}
+  <div class="card empty">
+    <p>No student accounts found.</p>
+  </div>
+{% else %}
+  {% set yl_filter = request.args.get('year_level', type=int) %}
+  {% set sm_filter = request.args.get('semester', type=int) %}
+  {% set filtered = students %}
+  {% if yl_filter %}
+    {% set filtered = [s for s in filtered if any(subj['year_level'] == yl_filter for subj in s.subjects)] %}
+  {% endif %}
+  {% if sm_filter %}
+    {% set filtered = [s for s in filtered if any(subj['semester'] == sm_filter for subj in s.subjects)] %}
+  {% endif %}
+
+  <div class="card" style="margin-top:1rem">
+    <div class="card-head">{{ card_title('users', 'Student Assignments') }}</div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Username</th><th>Name</th><th>Assigned Subjects</th><th class="num">Total Units</th><th>Actions</th></tr></thead>
+      <tbody>
+      {% for s in filtered %}
+        <tr>
+          <td><strong>{{ s.user.username }}</strong></td>
+          <td>{{ s.user.full_name }}</td>
+          <td>
+            {% if s.subjects %}
+              <ul class="subject-list" style="margin:0;padding-left:1rem">
+              {% for subj in s.subjects %}
+                <li>{{ subj.code }} — {{ subj.title }} <span class="muted small">({{ subj.units }} u, Y{{ subj.year_level }} S{{ subj.semester }})</span></li>
+              {% endfor %}
+              </ul>
+            {% else %}
+              <span class="muted">None assigned</span>
+            {% endif %}
+          </td>
+          <td class="num">{{ s.total_units }}</td>
+          <td>
+            <form method="post" style="display:inline" onsubmit="return confirm('Remove this subject assignment?')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="remove">
+              <input type="hidden" name="student_id" value="{{ s.user.id }}">
+              <input type="hidden" name="subject_code" value="{{ s.subjects[0].code if s.subjects else '' }}">
+              <input type="hidden" name="year_level" value="{{ s.subjects[0].year_level if s.subjects else '' }}">
+              <input type="hidden" name="semester" value="{{ s.subjects[0].semester if s.subjects else '' }}">
+              <button class="btn btn-ghost btn-sm" type="submit" {% if not s.subjects %}disabled{% endif %}>Remove</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+
+  <div class="card" style="margin-top:1rem">
+    <div class="card-head">{{ card_title('plus', 'Assign Subject to Student') }}</div>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="assign">
+      <div class="field-row">
+        <div class="field" style="max-width:150px">
+          <label for="student_id">Student</label>
+          <select id="student_id" name="student_id" required>
+            <option value="">Select student</option>
+            {% for s in students %}<option value="{{ s.user.id }}">{{ s.user.username }} — {{ s.user.full_name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field" style="max-width:150px">
+          <label for="subject_code">Subject</label>
+          <select id="subject_code" name="subject_code" required>
+            <option value="">Select subject</option>
+            {% for yt, st in curriculum_terms %}
+              {% for c in curriculum_by_term.get((yt, st), []) %}
+                <option value="{{ c.course_code }}" data-yl="{{ yt }}" data-sem="{{ st }}">{{ c.course_code }} — {{ c.course_title }} (Y{{ yt }} S{{ st }})</option>
+              {% endfor %}
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field" style="max-width:100px">
+          <label for="year_level">Year</label>
+          <select id="year_level" name="year_level" required>
+            <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option>
+          </select>
+        </div>
+        <div class="field" style="max-width:100px">
+          <label for="semester">Sem</label>
+          <select id="semester" name="semester" required>
+            <option value="1">1</option><option value="2">2</option>
+          </select>
+        </div>
+        <button class="btn" type="submit">Assign</button>
+      </div>
+      <p class="hint">Selecting a subject auto-fills its year level and semester from the curriculum.</p>
+    </form>
+  </div>
+{% endif %}
+
+<script>
+  // Auto-fill year/semester when a subject is chosen.
+  const subjectSelect = document.getElementById('subject_code');
+  const yearSelect = document.getElementById('year_level');
+  const semSelect = document.getElementById('semester');
+  if (subjectSelect) {
+    subjectSelect.addEventListener('change', () => {
+      const opt = subjectSelect.options[subjectSelect.selectedIndex];
+      if (opt.dataset.yl) yearSelect.value = opt.dataset.yl;
+      if (opt.dataset.sem) semSelect.value = opt.dataset.sem;
+    });
+  }
+</script>
+
+{% endblock %}

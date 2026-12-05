@@ -3,7 +3,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from app.extensions import db
 from app.models.base import now
-from app.models.unit import user_units
+from app.models.unit import UserUnit
 
 
 class User(UserMixin, db.Model):
@@ -31,7 +31,27 @@ class User(UserMixin, db.Model):
     year_level = db.Column(db.Integer, nullable=True)
     semester = db.Column(db.Integer, nullable=True)
 
-    units = db.relationship("Unit", secondary=user_units, backref="users", order_by="Unit.code")
+    user_unit_assignments = db.relationship(
+        "UserUnit", back_populates="user", cascade="all, delete-orphan",
+        order_by="UserUnit.year_level, UserUnit.semester, UserUnit.unit_id"
+    )
+
+    @property
+    def units(self):
+        """All units assigned to this user across all terms (distinct, read-only)."""
+        return sorted({a.unit for a in self.user_unit_assignments}, key=lambda u: u.code)
+
+    def units_for_term(self, year_level=None, semester=None):
+        """Units assigned to this user for a specific term.
+        None year_level/semester matches NULL (all-terms) assignments.
+        """
+        result = []
+        for a in self.user_unit_assignments:
+            yl_match = year_level is None or a.year_level is None or a.year_level == year_level
+            sem_match = semester is None or a.semester is None or a.semester == semester
+            if yl_match and sem_match:
+                result.append(a.unit)
+        return sorted(result, key=lambda u: u.code)
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)

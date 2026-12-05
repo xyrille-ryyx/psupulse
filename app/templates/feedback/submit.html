@@ -2,24 +2,6 @@
 {% from "_macros.html" import card_title %}
 {% block page_title %}Weekly feedback{% endblock %}
 {% block page_subtitle %}{% if window %}{{ window.label }} · {{ window|window_dates }} · Your comments are anonymous{% else %}Share how your week went. Your comments are anonymous{% endif %}{% endblock %}
-{% macro unit_option(u, kind) %}
-  <label class="course-option {{ 'done' if office_status[u.id] }}">
-    <span>
-      <input type="radio" name="unit_id" value="{{ u.id }}" data-kind="{{ kind }}" {{ 'disabled' if office_status[u.id] }} required>
-      {{ u.name if kind == 'office' else u.code ~ ' — ' ~ u.name }}
-    </span>
-    {% if office_status[u.id] %}<span class="badge b-resolved">Sent this week</span>{% endif %}
-  </label>
-{% endmacro %}
-{% macro course_option(c, sent) %}
-  <label class="course-option {{ 'done' if sent }}">
-    <span>
-      <input type="radio" name="unit_id" value="{{ c.course_code }}" data-kind="course" {{ 'disabled' if sent }} required>
-      {{ c.course_code }} — {{ c.course_title }}
-    </span>
-    {% if sent %}<span class="badge b-resolved">Sent this week</span>{% endif %}
-  </label>
-{% endmacro %}
 {% block content %}
 
 <div class="grid grid-3">
@@ -29,42 +11,34 @@
         <h2>Feedback is closed for now</h2>
         <p>The next weekly feedback window hasn't opened yet. Please check back soon.</p>
       </div>
-    {% elif not default_courses and not offices %}
+    {% elif not assigned_subjects and not offices %}
       <div class="card empty">
-        <h2>No courses found for your term</h2>
-        <p>No courses are available for feedback this term.</p>
+        <h2>No subjects available for feedback</h2>
+        <p>You have not been assigned any subjects this term. Please contact your Admin.</p>
       </div>
     {% else %}
       <form class="card" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="card-head">{{ card_title('pencil', "Send this week's feedback") }}</div>
 
-        <div class="filters">
-          <div class="field">
-            <label for="year_level">Year level</label>
-            <select id="year_level" name="year_level">
-              <option value="1" {{ 'selected' if default_year == 1 }}>First Year</option>
-              <option value="2" {{ 'selected' if default_year == 2 }}>Second Year</option>
-              <option value="3" {{ 'selected' if default_year == 3 }}>Third Year</option>
-              <option value="4" {{ 'selected' if default_year == 4 }}>Fourth Year</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="semester">Semester</label>
-            <select id="semester" name="semester">
-              <option value="1" {{ 'selected' if default_semester == 1 }}>1st Semester</option>
-              <option value="2" {{ 'selected' if default_semester == 2 }}>2nd Semester</option>
-            </select>
-          </div>
-        </div>
-
         <div class="field">
           <label>What is this feedback about?</label>
-          <div class="option-group">A course you're enrolled in</div>
+          <div class="option-group">Your assigned subject</div>
           <div class="course-list" id="course-list">
-            {% for c in default_courses %}{{ course_option(c, c.course_code in sent_codes) }}{% endfor %}
-            {% if not default_courses %}
-              <p class="empty">No courses found for this term.</p>
+            {% for subj in assigned_subjects %}
+              {% set already = subj.course_code in sent_codes %}
+              <label class="course-option {{ 'done' if already }}">
+                <span>
+                  <input type="radio" name="unit_id" value="{{ subj.course_code }}" data-kind="course"
+                         {{ 'disabled' if already }} required>
+                  {{ subj.course_code }} — {{ subj.course_title }}
+                  <span class="muted small">({{ subj.units }} units)</span>
+                </span>
+                {% if already %}<span class="badge b-resolved">Sent this week</span>{% endif %}
+              </label>
+            {% endfor %}
+            {% if not assigned_subjects %}
+              <p class="empty">No subjects assigned to you this term.</p>
             {% endif %}
           </div>
         </div>
@@ -73,7 +47,17 @@
           <div class="field">
             <div class="option-group">A transaction at a university office</div>
             <div class="course-list">
-              {% for o in offices %}{{ unit_option(o, 'office') }}{% endfor %}
+              {% for o in offices %}
+                {% set off_already = office_status.get(o.id, False) %}
+                <label class="course-option {{ 'done' if off_already }}">
+                  <span>
+                    <input type="radio" name="unit_id" value="{{ o.id }}" data-kind="office"
+                           {{ 'disabled' if off_already }} required>
+                    {{ o.name }}
+                  </span>
+                  {% if off_already %}<span class="badge b-resolved">Sent this week</span>{% endif %}
+                </label>
+              {% endfor %}
             </div>
           </div>
         {% endif %}
@@ -116,7 +100,6 @@
     </div>
   </div>
 </div>
-{% endblock %}
 {% block scripts %}
 <script>
   const box = document.getElementById('comment'), count = document.getElementById('count');
@@ -133,68 +116,6 @@
     txField.hidden = kind !== 'office';
     box.placeholder = prompts[kind];
   }));
-
-  // Dynamic course list: fetch from the API when the year/semester changes.
-  const yearSelect = document.getElementById('year_level');
-  const semSelect = document.getElementById('semester');
-  const courseList = document.getElementById('course-list');
-
-  function renderCourses(courses) {
-    courseList.textContent = '';
-    if (!courses || !courses.length) {
-      const empty = document.createElement('p');
-      empty.className = 'empty';
-      empty.textContent = 'No courses found for this term.';
-      courseList.appendChild(empty);
-      return;
-    }
-    courses.forEach((c) => {
-      const label = document.createElement('label');
-      label.className = 'course-option' + (c.already_sent ? ' done' : '');
-      const input = document.createElement('input');
-      input.type = 'radio';
-      input.name = 'unit_id';
-      input.value = c.course_code;
-      input.dataset.kind = 'course';
-      input.required = true;
-      if (c.already_sent) input.disabled = true;
-      const span = document.createElement('span');
-      span.textContent = c.course_code + ' — ' + c.course_title;
-      label.appendChild(input);
-      label.appendChild(span);
-      if (c.already_sent) {
-        const badge = document.createElement('span');
-        badge.className = 'badge b-resolved';
-        badge.textContent = 'Sent this week';
-        label.appendChild(badge);
-      }
-      label.addEventListener('change', () => {
-        txField.hidden = true;
-        box.placeholder = prompts.course;
-      });
-      courseList.appendChild(label);
-    });
-  }
-
-  function loadCourses() {
-    const year = yearSelect.value;
-    const sem = semSelect.value;
-    fetch(`/feedback/api/curriculum?year=${encodeURIComponent(year)}&sem=${encodeURIComponent(sem)}`)
-      .then(async (resp) => {
-        if (!resp.ok) throw new Error('Failed to load courses');
-        return resp.json();
-      })
-      .then(renderCourses)
-      .catch(() => {
-        courseList.textContent = '';
-        const empty = document.createElement('p');
-        empty.className = 'empty';
-        empty.textContent = 'Could not load courses.';
-        courseList.appendChild(empty);
-      });
-  }
-
-  yearSelect.addEventListener('change', loadCourses);
-  semSelect.addEventListener('change', loadCourses);
-</script>
+ </script>
+{% endblock %}
 {% endblock %}
