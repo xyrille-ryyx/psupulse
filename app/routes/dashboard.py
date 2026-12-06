@@ -7,7 +7,7 @@ from flask_login import current_user
 
 from app.extensions import db
 from app.models import (Alert, Curriculum, Feedback, FeedbackWindow, SentimentResult, SemesterAggregate,
-                        SemesterReport, Unit, User, WeeklyAggregate)
+                        SemesterReport, Unit, User, WeeklyAggregate, FacultySubject)
 from app.ml.topics import TOPIC_LABELS
 from app.utils.audit import log_access
 from app.utils.curriculum import get_courses, course_label
@@ -331,50 +331,93 @@ def semester():
 @bp.route("/ranking")
 @roles_required(*STAFF)
 def ranking():
-    """Faculty ranking by weighted average score for a term."""
+    """Faculty ranking by weighted average score for a term or overall."""
     year_level = request.args.get("year_level", type=int)
     semester = request.args.get("semester", type=int)
     rankings = []
+    is_overall = not year_level or not semester
     if year_level and semester:
-        # Faculty assigned to units for this term via user_units
-        faculty_units = (db.session.query(UserUnit.user_id, UserUnit.unit_id)
-                         .join(User, User.id == UserUnit.user_id)
-                         .filter(UserUnit.year_level == year_level,
-                                 UserUnit.semester == semester,
-                                 User.role == "faculty",
-                                 User.active == True).all())
-        if faculty_units:
-            faculty_unit_map = {}
-            for uid, unit_id in faculty_units:
-                faculty_unit_map.setdefault(uid, set()).add(unit_id)
-            # Comments for those units in this term, with sentiment scores
+        # Faculty assigned to subjects for this term via faculty_subjects
+        faculty_subjects = (db.session.query(FacultySubject.faculty_id, FacultySubject.subject_code)
+                            .join(User, User.id == FacultySubject.faculty_id)
+                            .filter(FacultySubject.year_level == year_level,
+                                    FacultySubject.semester == semester,
+                                    User.role == "faculty",
+                                    User.active == True).all())
+        if faculty_subjects:
+            faculty_subject_map = {}
+            for fid, subject_code in faculty_subjects:
+                faculty_subject_map.setdefault(fid, set()).add(subject_code)
+            # Comments for those subjects in this term, with sentiment scores
             min_n = get_setting("min_group_size")
-            all_unit_ids = [uid for units in faculty_unit_map.values() for uid in units]
-            rows = (db.session.query(Feedback.unit_id, SentimentResult.score)
+            all_subject_codes = [sc for codes in faculty_subject_map.values() for sc in codes]
+            rows = (db.session.query(Feedback.subject_id, SentimentResult.score)
                     .join(SentimentResult, SentimentResult.feedback_id == Feedback.id)
                     .filter(Feedback.year_level == year_level,
                             Feedback.semester == semester,
-                            Feedback.unit_id.in_(all_unit_ids or [-1])))
+                            Feedback.subject_id.in_(all_subject_codes or [""])))
             faculty = {}
-            for unit_id, score in rows.all():
-                for uid, units in faculty_unit_map.items():
-                    if unit_id in units:
-                        if uid not in faculty:
-                            faculty[uid] = {"weighted_sum": 0.0, "total_comments": 0}
-                        faculty[uid]["weighted_sum"] += score
-                        faculty[uid]["total_comments"] += 1
+            for subject_code, score in rows.all():
+                for fid, codes in faculty_subject_map.items():
+                    if subject_code in codes:
+                        if fid not in faculty:
+                            faculty[fid] = {"weighted_sum": 0.0, "total_comments": 0, "subjects": set()}
+                        faculty[fid]["weighted_sum"] += score
+                        faculty[fid]["total_comments"] += 1
+                        faculty[fid]["subjects"].add(subject_code)
             # Get faculty names
             faculty_users = {u.id: u for u in User.query.filter(
                 User.id.in_(list(faculty.keys()))).all()}
-            for uid, f in faculty.items():
+            for fid, f in faculty.items():
                 if f["total_comments"] >= min_n:
-                    u = faculty_users.get(uid)
+                    u = faculty_users.get(fid)
                     rankings.append({
-                        "rank": 0, "username": u.username if u else str(uid),
-                        "full_name": u.full_name if u else str(uid),
+                        "rank": 0, "username": u.username if u else str(fid),
+                        "full_name": u.full_name if u else str(fid),
                         "avg_score": f["weighted_sum"] / f["total_comments"],
                         "total_comments": f["total_comments"],
-                        "units": [],
+                        "units": sorted(f["subjects"]),
+                    })
+            rankings.sort(key=lambda f: f["avg_score"], reverse=True)
+            for i, f in enumerate(rankings, 1):
+                f["rank"] = i
+    else:
+        # Overall ranking across all terms and subjects
+        faculty_subjects = (db.session.query(FacultySubject.faculty_id, FacultySubject.subject_code)
+                            .join(User, User.id == FacultySubject.faculty_id)
+                            .filter(User.role == "faculty",
+                                    User.active == True).all())
+        if faculty_subjects:
+            faculty_subject_map = {}
+            for fid, subject_code in faculty_subjects:
+                faculty_subject_map.setdefault(fid, set()).add(subject_code)
+            # Comments for those subjects across all terms
+            min_n = get_setting("min_group_size")
+            all_subject_codes = [sc for codes in faculty_subject_map.values() for sc in codes]
+            rows = (db.session.query(Feedback.subject_id, SentimentResult.score)
+                    .join(SentimentResult, SentimentResult.feedback_id == Feedback.id)
+                    .filter(Feedback.subject_id.in_(all_subject_codes or [""])))
+            faculty = {}
+            for subject_code, score in rows.all():
+                for fid, codes in faculty_subject_map.items():
+                    if subject_code in codes:
+                        if fid not in faculty:
+                            faculty[fid] = {"weighted_sum": 0.0, "total_comments": 0, "subjects": set()}
+                        faculty[fid]["weighted_sum"] += score
+                        faculty[fid]["total_comments"] += 1
+                        faculty[fid]["subjects"].add(subject_code)
+            # Get faculty names
+            faculty_users = {u.id: u for u in User.query.filter(
+                User.id.in_(list(faculty.keys()))).all()}
+            for fid, f in faculty.items():
+                if f["total_comments"] >= min_n:
+                    u = faculty_users.get(fid)
+                    rankings.append({
+                        "rank": 0, "username": u.username if u else str(fid),
+                        "full_name": u.full_name if u else str(fid),
+                        "avg_score": f["weighted_sum"] / f["total_comments"],
+                        "total_comments": f["total_comments"],
+                        "units": sorted(f["subjects"]),
                     })
             rankings.sort(key=lambda f: f["avg_score"], reverse=True)
             for i, f in enumerate(rankings, 1):

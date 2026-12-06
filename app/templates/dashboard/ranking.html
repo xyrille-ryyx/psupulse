@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_macros.html" import card_title with context %}
 {% block page_title %}Faculty Ranking{% endblock %}
-{% block page_subtitle %}Faculty ranked by weighted average student sentiment{% if year_level and semester %} for Year {{ year_level }}, Semester {{ semester }}{% endif %}{% endblock %}
+{% block page_subtitle %}Faculty ranked by weighted average student sentiment{% if year_level and semester %} for Year {{ year_level }}, Semester {{ semester }}{% elif rankings %} — Overall (all terms){% endif %}{% endblock %}
 {% block content %}
 
 <div class="toolbar">
@@ -29,15 +29,10 @@
   </form>
 </div>
 
-{% if not year_level or not semester %}
-  <div class="card empty">
-    <span class="ci" style="margin:0 auto .75rem">{{ icon('users', 20) }}</span>
-    <h2>Select a term to view faculty ranking</h2>
-    <p>Faculty are ranked by their courses' weighted average sentiment score for the term. Only faculty with at least {{ min_group_size or 5 }} comments qualify.</p>
-  </div>
-{% elif rankings %}
+{% if rankings %}
   <div class="card" style="margin-top:1.25rem">
-    <div class="card-head">{{ card_title('users', 'Faculty ranking') }}</div>
+  {% set overall_suffix = ' — Overall (all terms)' if (not year_level or not semester) else '' %}
+  <div class="card-head">{{ card_title('users', 'Faculty ranking' ~ overall_suffix) }}</div>
     <div class="table-wrap"><table>
       <thead><tr><th class="num">Rank</th><th>Faculty</th><th class="num">Avg score</th><th class="num">Comments</th><th>Courses</th></tr></thead>
       <tbody>
@@ -45,7 +40,7 @@
         <tr>
           <td class="num">{{ f.rank }}</td>
           <td>{{ f.full_name }} <span class="muted small">({{ f.username }})</span></td>
-          <td class="num">{{ '%.2f'|format(f.avg_score) }}</td>
+          <td class="num">{{ (f.avg_score * 100)|round(0) }}</td>
           <td class="num">{{ f.total_comments }}</td>
           <td>{{ f.units|join(', ') }}</td>
         </tr>
@@ -53,11 +48,17 @@
       </tbody>
     </table></div>
   </div>
-{% else %}
+{% elif year_level and semester %}
   <div class="card empty">
     <span class="ci" style="margin:0 auto .75rem">{{ icon('users', 20) }}</span>
     <h2>No faculty data for this term</h2>
     <p>No faculty met the minimum comment threshold for Year {{ year_level }} Semester {{ semester }}.</p>
+  </div>
+{% else %}
+  <div class="card empty">
+    <span class="ci" style="margin:0 auto .75rem">{{ icon('users', 20) }}</span>
+    <h2>Select a term to view faculty ranking</h2>
+    <p>Faculty are ranked by their courses' weighted average sentiment score for the term. Only faculty with at least {{ min_group_size or 5 }} comments qualify.</p>
   </div>
 {% endif %}
 

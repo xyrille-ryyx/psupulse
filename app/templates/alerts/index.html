@@ -28,6 +28,34 @@
     {% if a.suggested_action %}
     <div class="notice" style="margin-top:.75rem"><strong>Suggested action:</strong> {{ a.suggested_action }}</div>
     {% endif %}
+    {% if a.keyword_suggestion or a.negative_comments_preview %}
+    <div class="notice" style="margin-top:.75rem; background:#fdf3f3; border-left:4px solid #dc2626">
+      <div style="margin-bottom:.5rem">
+        <strong style="color:#b91c1c">Intervention based on student comments:</strong>
+        <div style="margin-top:.25rem">{{ a.keyword_suggestion or a.suggested_action }}</div>
+      </div>
+      {% if a.negative_comment_themes %}
+      <div style="margin-top:.5rem">
+        <strong class="small muted" style="font-size:.8rem">Negative comment themes:</strong>
+        <div class="chips" style="margin-top:.25rem">
+          {% for term, count in a.negative_comment_themes %}
+          <span class="chip">{{ term }} <b>{{ count }}</b></span>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+      {% if a.negative_comments_preview %}
+      <div style="margin-top:.5rem">
+        <strong class="small muted" style="font-size:.8rem">Sample comments:</strong>
+        <ul style="margin:.25rem 0 0 1.25rem; padding:0; list-style:none; font-size:.85rem; color:var(--text-2)">
+          {% for c in a.negative_comments_preview[:2] %}
+          <li style="margin-bottom:.25rem">“{{ c|truncate(140) }}”</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
     <div class="small muted">
       {{ a.unit.label if a.unit else 'University-wide' }}
       · <a href="{{ url_for('dashboard.comments', window=a.window_id, unit=a.unit_id if a.unit_id else 'all', topic=a.topic or '', sentiment='negative') }}">Read the negative comments</a>
