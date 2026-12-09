@@ -56,13 +56,20 @@ def build_aggregates(window):
         .all()
     )
 
+    # Course feedback is stored with unit_id NULL and a curriculum course_code; roll it up
+    # through the course's unit (units.code == course_code) so departments and colleges see it.
+    course_units = {u.code: u.id for u in units.values() if u.unit_type == "course"}
+
     # Each comment counts for:
     # - the university-wide total (None, None)
     # - its unit and every ancestor (unit_id, None)
     # - its curriculum course (None, course_code) when course_code is set
     buckets = defaultdict(_new_bucket)
     for unit_id, course_code, res in rows:
-        for key in [(None, None), (unit_id, None)] + [(aid, None) for aid in ancestors.get(unit_id, [])]:
+        if unit_id is None and course_code:
+            unit_id = course_units.get(course_code)
+        unit_keys = [(unit_id, None)] + [(aid, None) for aid in ancestors.get(unit_id, [])] if unit_id else []
+        for key in [(None, None)] + unit_keys:
             b = buckets[key]
             b["labels"][res.label] += 1
             b["scores"].append(res.score)
@@ -128,14 +135,18 @@ def evaluate_alerts(window):
     previous = window.previous_processed()
     prev_topics = {a.unit_id: {t["topic"]: t for t in a.topics} for a in previous.aggregates} if previous else {}
     existing = {(a.unit_id, a.alert_type, a.topic) for a in window.alerts}
+    # Courses with a unit are alerted through that unit (visible to their department head);
+    # the curriculum-only aggregate is used just for courses that have no unit.
+    course_unit_codes = [u.code for u in Unit.query.filter_by(unit_type="course").all()]
 
     aggregates = (
         WeeklyAggregate.query.filter_by(window_id=window.id)
         .outerjoin(Unit, WeeklyAggregate.unit_id == Unit.id)
         .outerjoin(Curriculum, WeeklyAggregate.course_code == Curriculum.course_code)
         .filter(db.or_(
-            WeeklyAggregate.unit_id.is_(None),
-            WeeklyAggregate.course_code.isnot(None),
+            db.and_(WeeklyAggregate.unit_id.is_(None), WeeklyAggregate.course_code.is_(None)),
+            db.and_(WeeklyAggregate.course_code.isnot(None),
+                    WeeklyAggregate.course_code.notin_(course_unit_codes or [""])),
             Unit.unit_type.in_(("course", "office")),
         ))
         .all()
@@ -154,8 +165,12 @@ def evaluate_alerts(window):
     for agg in aggregates:
         if agg.total < min_n:
             continue  # too few comments to say anything without identifying students
-        where = (agg.course.course_title if agg.course_code
-                 else (agg.unit.code if agg.unit else "University-wide"))
+        if agg.course_code:
+            where = agg.course.course_title
+        elif agg.unit is not None:
+            where = agg.unit.name if agg.unit.unit_type == "course" else agg.unit.code
+        else:
+            where = "University-wide"
 
         if agg.delta_negative_share is not None and agg.delta_negative_share >= spike:
             raise_alert(agg, "negative_spike", "high" if agg.delta_negative_share >= 2 * spike else "medium",

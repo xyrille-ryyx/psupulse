@@ -17,15 +17,21 @@ or model downloads, and it runs instantly on any laptop.
    ```
 3. Check `.env` (DB_USER / DB_PASSWORD / DB_NAME). XAMPP's default is `root` with no password.
 4. Create the database, either way:
-   - **phpMyAdmin:** open http://localhost/phpmyadmin → **Import** → choose `database\psupulse.sql` → **Go**
-     (creates the `psupulse` database, its tables and the `admin / admin12345` account), or
-   - **Script:** `python scripts\init_db.py`
-
-   Optional demo data (synthetic comments): `python scripts\seed_data.py --reset`
+   - **phpMyAdmin:** open http://localhost/phpmyadmin → **New** → create a database named `psupulse`
+     (collation `utf8mb4_unicode_ci`) → select it → **Import** → choose `database\psupulse.sql` → **Go**.
+     The file holds the tables and the full demo semester, but does not create the database itself. Or
+   - **Script:** `python scripts\init_db.py` (empty system with only the admin account)
 5. Run: `python run.py` and open http://127.0.0.1:5000
 
-Demo logins (after seeding): `admin / admin12345`, and `osa.reyes`, `head.it`, `faculty.cruz`,
-`student01` … `student45`, all with the password `password123`.
+Demo logins: `admin / admin12345`. Everyone else uses the password `password123`:
+
+| Role | Accounts |
+|---|---|
+| Student Affairs | `osa.reyes` |
+| Department head (IT) | `head.it` |
+| Faculty (IT) | `faculty.cruz`, `faculty.garcia`, `faculty.lim`, `faculty.mendoza`, `faculty.navarro`, `faculty.bautista`, `faculty.aquino` |
+| Faculty (GE) | `faculty.ramos`, `faculty.delosreyes`, `faculty.villareal`, `faculty.salazar` |
+| Students | `student01`–`student40` 1st year, `student41`–`student80` 2nd year, `student81`–`student120` 3rd year, `student121`–`student160` 4th year (the last 18 of the 3rd and 4th year are on the DA track) |
 
 ## Weekly flow (Section 4.2)
 
@@ -48,15 +54,20 @@ staff review trends and record the action taken on each alert.
 | `app/utils/privacy.py` | Anonymization (PII filter, one-way submission token) |
 | `app/routes/admin.py` | Users, units, windows, settings, change log (Phase G/H), analyzer lab |
 | `app/models/` | Data architecture (Section 4.3.2) |
-| `database/psupulse.sql` | **Import this in phpMyAdmin**: creates the `psupulse` database, all tables and the admin account |
+| `database/psupulse.sql` | **Import this in phpMyAdmin** (into a database named `psupulse`): all tables and the demo semester |
 
 ## Scripts
 
 | Script | Purpose |
 |---|---|
 | `init_db.py [--reset]` | Create the MySQL database, tables and the first admin |
-| `seed_data.py [--reset]` | Demo units, users, 6 weeks of synthetic comments |
-| `export_schema.py` | Regenerate `database/psupulse.sql` after changing the models (new columns on existing tables also go in `app/models/upgrades.py`) |
+| `_bootstrap.py` | Helper that lets the scripts import the `app` package |
+
+The demo semester (1st semester, A.Y. 2026-2027: students, faculty loads, subject-aligned comments, alerts
+and weekly reports) lives only in `database/psupulse.sql`. The generated comments are marked
+`is_synthetic = 1`. To save the current database back to that file:
+`C:\xampp\mysql\bin\mysqldump.exe -u root --skip-dump-date psupulse > database\psupulse.sql`
+(new columns on existing tables also go in `app/models/upgrades.py`).
 
 ## Evaluation (Chapter 5.2)
 
@@ -68,27 +79,21 @@ in **Admin → Analyzer lab** to get accuracy, precision, recall, F1 and the con
 
 Courses are no longer hardcoded. They come from the `curriculum` table in MySQL.
 
-### 1. Run the migration
+### 1. Database tables
 
-Adds the `curriculum` table and the `track`/`year_level`/`semester` columns to `users` and
-`course_code`/`year_level`/`semester` to `feedback`. Safe to run more than once.
+The `curriculum` table, the `track`/`year_level`/`semester` columns on `users` and the
+`course_code`/`year_level`/`semester` columns on `feedback` are already in `database/psupulse.sql`;
+`scripts/init_db.py` adds them to an older database. The course list itself comes from
+`database/curriculum.csv`.
 
-**phpMyAdmin:** open http://localhost/phpmyadmin → select the `psupulse` database → **SQL** → paste
-the contents of `database/curriculum_migration.sql` → **Go**.
-
-**mysql CLI:**
-```powershell
-mysql -u root -p psupulse < database\curriculum_migration.sql
-```
-
-### 3. Set a student's track and term
+### 2. Set a student's track and term
 
 A student sees courses for their own track (`WMT` or `DA`), year level and semester.
 Set these on the `users` table (`track`, `year_level`, `semester`) — for example in phpMyAdmin
 or via an admin form. If a student has no values stored, the form defaults to Fourth Year, 1st
 Semester.
 
-### 4. How the filter works
+### 3. How the filter works
 
 On the Weekly feedback form, students pick **Year level** and **Semester** from two dropdowns
 (defaulting to their profile values). Changing either dropdown calls `GET
